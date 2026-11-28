@@ -119,6 +119,9 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                               or not isinstance(bench.get("restart_each", False), bool)):
         sys.exit("bench: {concurrencies: [N, ...], duration_s: S, restart_each: true|false} "
                  "(all optional; positive integers)")
+    max_attempts = req.get("max_attempts", 3)
+    if not (isinstance(max_attempts, int) and not isinstance(max_attempts, bool) and 1 <= max_attempts <= 20):
+        sys.exit(f"max_attempts: an integer 1..20 (attempts of a cell in all), got {max_attempts!r}")
     minutes = int(req.get("campaign_minutes", 1440)) if mode in render.CAMPAIGN_MODES else 0
     try:
         commit = subprocess.run(["git", "-C", str(clone), "rev-parse", "--verify", f"{req['commit']}^{{commit}}"],
@@ -172,7 +175,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         env = render.cell_env(r, run_id, commit, mode, rcdir, container, minutes, site, f"{remote_run}/arbor.tar", tar_sha,
                               weights_path=t.get("weights_path"), skip_gsm8k=skip_gsm8k,
                               arbor_launcher=not req.get("arbor_standalone"), objective=req.get("objective"),
-                              bench=bench)
+                              bench=bench, max_attempts=max_attempts)
         write(cdir / "cell.env", render.env_file(env))
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")

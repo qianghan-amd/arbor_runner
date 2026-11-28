@@ -116,6 +116,7 @@ def test_bench_mode_env_and_wall_time():
     assert render.job_minutes("bench", 0, r, {"concurrencies": [1, 4, 16], "duration_s": 600}) == 60 + 30 + 40 + 3 * 20 + 75 + 30
     # restart_each: a server start (<= 40 min) per concurrency
     assert (env()["BENCH_RESTART"], env(bench={"restart_each": True})["BENCH_RESTART"]) == ("0", "1")
+    assert (env()["MAX_ATTEMPTS"], env(max_attempts=12)["MAX_ATTEMPTS"]) == ("3", "12")   # request max_attempts
     assert render.job_minutes("bench", 0, r, {"concurrencies": [1, 4, 16], "duration_s": 600, "restart_each": True}) \
         == 60 + 30 + 3 * 40 + 3 * 20 + 75 + 30
     with pytest.raises(ValueError, match="positive"):
