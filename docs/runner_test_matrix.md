@@ -90,9 +90,12 @@ CI run.
 | - | dry run; `--conc` without mode bench; `--conc 0` | - | - | pass; both refused with a clear message |
 
 Formal live test (approved by the user, 2026-11-26): CI 45587499093 (DSv4.1 Flash vLLM, 11-25), Arbor main
-619dd4ce, campaign mode, Crusoe 314584: SUCCEEDED 7:10:59, arbor run rc 0, exit deadline, 6 iterations, kept 0
-(one candidate, m-prefill-warmup, was "not_measured" three times inside Arbor). Found on the way: github_relay
-left zip files open, so NFS refused the temp-dir cleanup and the hardware check read "None" (fixed, 7c16670).
+619dd4ce, campaign mode, Crusoe 314584: SUCCEEDED 7:10:59, arbor run rc 0, exit deadline, 6 iterations, kept 0.
+**Corrected 2026-11-28: the campaign measured nothing.** Arbor's root baseline and iterations 2/3/6 all logged
+"Missing required environment variable: GPU_COUNT" (InferenceX client 7d826199 needs it; CI sets it, the runner did
+not). Fixed in bc8359d (runner bench) and ac5bf11 (Arbor's benches, through server_env); the report now flags such a
+campaign as "NOT MEASURED" (7a6e487). This test must be rerun. Found on the way: github_relay left zip files open, so
+NFS refused the temp-dir cleanup and the hardware check read "None" (fixed, 7c16670).
 
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each: likely state carried between runs and runs too short. Use 1800 s or
@@ -128,5 +131,9 @@ more; a restart per concurrency is the next change.
 | B2 312869 | a smoke run reported "incomplete" | a smoke row in generate_report |
 | B5 312964, 313020 | Spur's scancel kills with SIGKILL: no cleanup trap | cancel TERMs the runner (srun --overlap pkill), scancel after 90 s; state "cancelled" |
 | Crusoe v3-179 | python3 without ensurepip; a half-built venv reused; no docker | uv fallback, .ok venv markers, docker checked first, bad_nodes |
+| bench A/B 334497/334501, live test 314584 | no GPU_COUNT for InferenceX client 7d826199: every AgentX measurement lost its aggregate | GPU_COUNT = host.num_gpus in cell.env and server_env (bc8359d, ac5bf11) |
+| live test 314584 | a campaign that measured nothing read as SUCCEEDED | report flags "NOT MEASURED" (7a6e487) |
+| Crusoe slog-006 down | every poll and submit failed | backend uses the first login host that answers (2a70c2a) |
+| Crusoe v3-202, v3-194 | containerd snapshot dir missing: docker pull fails | bad_nodes |
 | Crusoe v3-172 | another user's container holds the GPUs | bad_nodes |
 | meta64 153110 | --gsm8k with the infx layout failed after the fetch | refused before submit |
