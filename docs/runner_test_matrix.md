@@ -98,8 +98,20 @@ campaign as "NOT MEASURED" (7a6e487). This test must be rerun. Found on the way:
 NFS refused the temp-dir cleanup and the hardware check read "None" (fixed, 7c16670).
 
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
-tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each: likely state carried between runs and runs too short. Use 1800 s or
-more; a restart per concurrency is the next change.
+tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
+
+Bench A/B (approved by the user, 2026-11-28): one shared server vs `restart_each` (a fresh server per concurrency).
+DSv4.1 Flash c1_p90 from CI 45587499093, Arbor 619dd4ce, concurrencies 1 and 2 at 1800 s, Crusoe burst.
+
+| Arm | job, node | c1 tok/s/GPU | c2 tok/s/GPU | c2/c1 |
+|---|---|---|---|---|
+| shared server | 334619, v3-019 (after one preemption) | 6262.28 | 6820.19 | 1.089 |
+| restart_each | 334582, v3-188 | 6260.89 | 6795.26 | 1.085 |
+
+Round 1 (raw aiperf, GPU_COUNT bug, nodes v3-138/v3-188): 1.083 and 1.092. **Verdict: state on a shared server is not
+the cause**; at 1800 s with this Arbor, c2 > c1 in both arms. `restart_each` stays an option; the default stays one
+server. Use >= 1800 s. The same runs checked on nodes: the GPU_COUNT fix, the restart_each path, preempt -> requeue ->
+start over -> success.
 
 ## Runner bugs these runs found (all fixed)
 
