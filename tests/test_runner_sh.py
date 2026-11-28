@@ -193,6 +193,23 @@ def test_analysis_extras_failure_is_not_fatal(tmp_path):
     assert "analysis extras NOT installed" in log and "ERROR: no network" in log
 
 
+# ---- agentx_bench ---------------------------------------------------------------------------------------------------
+
+def test_agentx_bench_exports_gpu_count(tmp_path):
+    # jobs 334497/334501 (2026-11-28): InferenceX client 7d826199's aggregation exits "Missing required environment
+    # variable: GPU_COUNT"; Arbor's bench_agentx.sh does not set it, so the runner exports cell.env's GPU_COUNT
+    py = Path(sys.executable).as_posix()
+    stubs = (f'PY="{py}"\nGPU_COUNT=4; BENCH_TIMEOUT=60; CONTAINER=c; PORT=31400; MODEL_PATH=/m; MODEL_NAME=m; '
+             'NUM_PROMPTS=10; TAG=bench; CIN=/workspace/exp/bench\n'
+             'timeout() { shift; "$@"; }\n'
+             'docker() { printf "%s\\n" "$@" > $CELL_DIR/docker_args; }\n')
+    p, cell, log = run(tmp_path, stubs + func("agentx_bench") + f'\nagentx_bench 2 {(tmp_path / "out").as_posix()} '
+                       '/workspace/exp/bench/c2\necho rc=$?\n')
+    cmd = (cell / "docker_args").read_text()
+    assert "GPU_COUNT=4;" in cmd and "CONCURRENCY=2 " in cmd and "bench_agentx.sh" in cmd, cmd
+    assert "rc=1" in p.stdout and "no AgentX aggregate" in log   # the stub wrote no bench_output.json
+
+
 # ---- bench_sweep (mode bench) -----------------------------------------------------------------------------------------
 
 def test_bench_sweep_one_server_all_concurrencies_and_a_failure(tmp_path):

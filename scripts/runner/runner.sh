@@ -432,8 +432,11 @@ agentx_bench() {   # agentx_bench <concurrency> <host dir> <container dir>: one 
     mkdir -p "$out" && chmod 777 "$out"
     [ -f "$out/agg.json" ] && { log "$TAG: $out already has a result"; return 1; }
     local T1; T1=$(date +%s)
+    # GPU_COUNT: InferenceX's agentic aggregation (infx.results.agentic, client 7d826199) exits without it; CI sets it
+    # from gpus-per-worker, Arbor's bench_agentx.sh does not (jobs 334497/334501, 2026-11-28: no aggregate)
     timeout "$BENCH_TIMEOUT" docker exec "$CONTAINER" bash -c ". $CIN/bench.env; export PORT=$PORT MODEL_PATH='$MODEL_PATH' \
-        MODEL_NAME='$MODEL_NAME' CONCURRENCY=$conc NUM_PROMPTS=$NUM_PROMPTS BENCH_OUTPUT=$cin/bench_output.json; \
+        MODEL_NAME='$MODEL_NAME' CONCURRENCY=$conc NUM_PROMPTS=$NUM_PROMPTS BENCH_OUTPUT=$cin/bench_output.json \
+        GPU_COUNT=$GPU_COUNT; \
         cd /tmp && bash /workspace/Arbor/packs/agentx/validator/bench_agentx.sh" > "$out/bench.log" 2>&1
     log "$TAG: AgentX (concurrency $conc) rc=$? after $(( $(date +%s) - T1 )) s"
     "$PY" - "$out" "$cin" <<'PY' | tee -a "$LOGS/runner.log" || { log "$TAG: no AgentX aggregate"; return 1; }

@@ -125,6 +125,8 @@ def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, a
         "NL_MIN_FREE_GB": site.get("node_local_min_free_gb") or "", "NL_MAX_CACHE_GB": site.get("node_local_max_cache_gb") or "",
         "IMAGE_TAG": fp["image"], "IMAGE_DIGEST": fp["image_digest"] or "",
         "CONTAINER": container, "PORT": str(PORT), "GPUS": lau["gpu_ids"], "FRAMEWORK": h["framework"],
+        # the bench's GPU_COUNT (InferenceX aggregation divides by it per GPU); check_runnable: = len(gpu_ids)
+        "GPU_COUNT": str(h["num_gpus"]),
         "MODEL_ID": lau["model_id"], "MODEL_REV": lau["model_rev"],
         "DRAFT_ID": lau.get("draft_id") or "", "DRAFT_REV": lau.get("draft_rev") or "",
         "CORPUS_ID": lau["corpus_id"], "CORPUS_REV": lau["corpus_rev"],
