@@ -285,12 +285,37 @@ class Slurm(Backend):
 
     def __init__(self, local, cluster):
         self.local, self.cluster = local, cluster
-        self.host = local["ssh"]["login_host"]
+        self._host = None
         self.work_root = local["remote"]["work_root"]
         slurm = local.get("slurm") or {}
         self.partition = slurm.get("partition") or cluster["partition"]
         self.qos = slurm.get("qos") or cluster.get("qos_default")          # None: the partition's default QOS
         self.account = slurm.get("account") or cluster.get("account_default")
+
+    def login_candidates(self):
+        """local.yaml ssh.login_host first, then the cluster's other login_hosts (with the same user@)."""
+        first = self.local["ssh"]["login_host"]
+        user = first.split("@")[0] + "@" if "@" in first else ""
+        others = [user + h for h in self.cluster.get("login_hosts") or [] if h != first.split("@")[-1]]
+        return [first, *others]
+
+    @property
+    def host(self):
+        """The first login host that answers ssh (probed once, only when there is a choice). Crusoe slog-006 timed
+        out for minutes on 2026-11-28 while slog-005 answered; every poll and submit had failed."""
+        if self._host is None:
+            cands = self.login_candidates()
+            self._host = cands[0]
+            for h in cands if len(cands) > 1 else []:
+                try:
+                    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", h, "true"],
+                                       capture_output=True, timeout=60)
+                except subprocess.TimeoutExpired:
+                    continue
+                if p.returncode == 0:
+                    self._host = h
+                    break
+        return self._host
 
     def _ssh(self, *argv, data=None, timeout=120):
         """One short ssh call with plain arguments (no shell syntax: the login shell is tcsh)."""

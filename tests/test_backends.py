@@ -271,3 +271,21 @@ def test_bad_nodes_excluded_unless_pinned():
     assert "#SBATCH --exclude=n1,n9" in b.job_script("/w/c", "ab-c", 150, exclude=("n1",))[1]
     pinned = b.job_script("/w/c", "ab-c", 150, options={"nodelist": "n9"})[1]
     assert "--exclude" not in pinned and "#SBATCH --nodelist=n9" in pinned
+
+
+def test_login_host_falls_back_to_one_that_answers(monkeypatch):
+    # 2026-11-28: Crusoe slog-006 timed out for minutes while slog-005 answered; polls and submits all failed
+    import subprocess
+    tried = []
+
+    def fake_run(argv, **k):
+        tried.append(argv[-2])
+        if "slog-006" in argv[-2]:
+            raise subprocess.TimeoutExpired(argv, 60)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    local = {**LOCAL, "ssh": {"login_host": "u@slog-006", "github_relay_host": "r"}}
+    b = crusoe_slurm.CrusoeSlurm(local, {**CLUSTER, "login_hosts": ["slog-006", "slog-005"]})
+    assert b.login_candidates() == ["u@slog-006", "u@slog-005"]
+    assert b.host == "u@slog-005" and b.host == "u@slog-005" and tried == ["u@slog-006", "u@slog-005"]   # probed once
+    assert crusoe_slurm.CrusoeSlurm(LOCAL, CLUSTER).host == "h"   # no choice: no probe

@@ -2,7 +2,7 @@
 name: crusoe
 # The baseline site (user decision 2026-11-21): baselines and their ceilings are measured here only.
 baselines: true
-login_hosts: [crsuse2-slog-006.crusoe.amd.com, crsuse2-slog-005.crusoe.amd.com]   # 005 stopped answering 2026-11-20; login shell is tcsh -> wrap multi-step commands in `bash -c` or a script
+login_hosts: [crsuse2-slog-006.crusoe.amd.com, crsuse2-slog-005.crusoe.amd.com]   # the backend uses the first that answers (005 was down 2026-11-20, 006 timed out 2026-11-28); login shell is tcsh -> wrap multi-step commands in `bash -c` or a script
 login_shell: tcsh
 partition: amd-spur-v2
 qos: amd-hyperloom-qos
