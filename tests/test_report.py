@@ -98,3 +98,23 @@ def test_report_bench_rows(tmp_path):
     out = report_of(tmp_path, "bench", ["bench/c1", "bench/c4"])        # c16 has no result
     assert "| bench c1 | tput/GPU" in out and "| bench c4 | tput/GPU" in out and "300 s each" in out
     assert "| bench c16 | no result" in out
+
+
+def test_campaign_row_flags_what_arbor_did_not_measure(tmp_path):
+    # live test of CI 45587499093 (2026-11-26): Arbor exited rc 0 (deadline, kept 0) and the report read as clean, but
+    # its root baseline and iterations 2/3/6 were never measured (InferenceX aggregation: GPU_COUNT missing)
+    run = tmp_path / "c"
+    cell = run / "dsv41flash__c1_p90"
+    (cell / "logs").mkdir(parents=True)
+    # runner.sh copies Arbor's line into runner.log, the log poll brings home
+    (cell / "logs" / "runner.log").write_text("[runner] 2026-11-26T20:52:00Z campaign: [arbor] Root baseline: not measured "
+                                              "(the bench exited 1 ...)\n", encoding="utf-8")
+    (cell / "campaign_exit.json").write_text(json.dumps({"reason": "deadline", "iteration": 6, "keeps": 0, "revisit": [
+        {"iteration": 2, "why": "not_measured"}, {"iteration": 4, "why": "worse"}, {"iteration": 6, "why": "not_measured"}]}))
+    (run / "run_config.json").write_text(json.dumps({"run_id": "c", "commit": "x", "mode": "campaign", "cells": [
+        {"model": "dsv41flash", "target": "c1_p90", "epoch_id": EPOCH}]}), encoding="utf-8")
+    p = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "generate_report.py"), "--run-dir", str(run)],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "campaign, NOT MEASURED" in p.stdout and "root baseline was NOT measured" in p.stdout
+    assert "iteration(s) [2, 6] NOT measured" in p.stdout

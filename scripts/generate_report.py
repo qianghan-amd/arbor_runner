@@ -27,6 +27,21 @@ def read_phase(d):
     return report.phase_metrics(read_json(d / "agg.json"), lines), read_json(d / "phase.json")
 
 
+def campaign_warnings(cell_dir, ex):
+    """What Arbor could not measure in the campaign: a clean exit (rc 0, reason deadline) can hide that it measured
+    nothing (live test of CI 45587499093, 2026-11-26: root baseline and iterations 2/3/6 not measured, GPU_COUNT)."""
+    warn = []
+    for name in ("campaign.log", "runner.log"):   # runner.sh copies the line into runner.log, which poll brings home
+        log = cell_dir / "logs" / name
+        if log.exists() and "[arbor] Root baseline: not measured" in log.read_text(encoding="utf-8", errors="replace"):
+            warn.append(f"Arbor's root baseline was NOT measured (logs/{name})")
+            break
+    nm = [r.get("iteration") for r in (ex or {}).get("revisit") or [] if r.get("why") == "not_measured"]
+    if nm:
+        warn.append(f"iteration(s) {nm} NOT measured (campaign_exit.json revisit)")
+    return warn
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-dir", type=Path, required=True)
@@ -72,8 +87,10 @@ def main():
             continue
         if rc.get("mode") in ("campaign", "campaign_smoke"):   # no before/after by design: the campaign's own result
             ex = read_json(d / "campaign_exit.json") or {}
-            rows.append((model, target, "campaign", f"baseline {src_txt}; Arbor exit {ex.get('reason')}, "
-                                                    f"iterations {ex.get('iteration')}, kept {ex.get('keeps')}"))
+            warn = campaign_warnings(d, ex)
+            rows.append((model, target, "campaign" + (", NOT MEASURED" if warn else ""),
+                         f"baseline {src_txt}; Arbor exit {ex.get('reason')}, iterations {ex.get('iteration')}, "
+                         f"kept {ex.get('keeps')}" + "".join(f"; {w}" for w in warn)))
             continue
         before, before_meta = read_phase(d / "before")
         after, after_meta = read_phase(d / "after")
@@ -94,6 +111,8 @@ def main():
             # nothing kept: after ran the same launch as before (the workspace config Arbor seeds is the pristine one),
             # so the difference is run-to-run noise (an A/A reading; meta64 test C 2026-11-21: P90 +5.5 %, P50 +0.6 %)
             comp["note"] = "the campaign kept nothing: after is the same launch as before, so before vs after is noise"
+        if campaign_warnings(d, ex):
+            comp["campaign_warnings"] = campaign_warnings(d, ex)
         comp["generated_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         (d / "comparison.json").write_text(json.dumps(comp, indent=2) + "\n", encoding="utf-8", newline="\n")
         p = comp["deltas"][record["target"]["primary_metric_path"].split(".", 1)[1]]

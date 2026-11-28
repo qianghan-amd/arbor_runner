@@ -637,6 +637,10 @@ campaign() {
     local ex=$CELL_DIR/sessions/full/exit.json
     [ -f "$ex" ] && cp "$ex" "$CELL_DIR/campaign_exit.json" && log "campaign exit: $(tr -d '\n' < "$ex" | cut -c1-300)"
     [ -f "$ex" ] || { log "campaign wrote no exit.json"; return 1; }
+    # into runner.log (brought home; campaign.log is not): a clean exit can hide that Arbor measured nothing (live
+    # test of CI 45587499093: "Root baseline: not measured", GPU_COUNT); generate_report.py flags it
+    local rb; rb=$(grep '^\[arbor\] Root baseline: ' "$NL_LOG/campaign.log" | grep -v ': serving ' | head -1 | cut -c1-300)
+    log "campaign: ${rb:-no root baseline result line in campaign.log}"
     # A standalone run that ends on its own leaves its last iteration's server up (P6 job 301447: exit reason done,
     # then `after` found a server on $PORT and failed). Restart our container: every process in it ends (Arbor's
     # server too), its files stay (the kept framework tree, JIT caches). Then the GPUs must be free, as after
