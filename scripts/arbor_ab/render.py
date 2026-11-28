@@ -73,6 +73,10 @@ def arbor_config(record, run_id, commit, cell_dir, container, minutes, objective
     h, lau = record["host"], record["launch"]
     env = {k: str(v) for k, v in (h.get("server_env") or {}).items()}
     env["INFMAX_CONTAINER_WORKSPACE"] = INFX_IN_CONTAINER
+    # GPU_COUNT: InferenceX client 7d826199's agentic aggregation exits without it (CI sets it from gpus-per-worker).
+    # Arbor's _bench_env passes server_env to every bench it runs; without it the live test of CI 45587499093
+    # (2026-11-26) measured nothing: root_baseline and iterations 2/3/6 all "AgentX aggregation exited with code 1"
+    env.setdefault("GPU_COUNT", str(h["num_gpus"]))
     return {
         "_note": (f"arbor-ab-system PR test {run_id}: cell {record['model']}/{record['target']['key']}, baseline epoch "
                   f"{record['epoch_id']}, Arbor {commit}. Launch = the baseline's pristine launch; rendered by "

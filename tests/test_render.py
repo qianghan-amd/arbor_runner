@@ -30,6 +30,8 @@ def test_arbor_config_dsv41_c1():
     assert c["concurrency"] == 1 and c["gpu_ids"] == "0,1,2,3" and c["tp"] == 4 and c["framework"] == "vllm"
     assert c["session_root"] == "/w/runs/x/dsv41flash__c1_p90/sessions/full" and c["session_mount"] == "/workspace/sessions"
     assert c["server_env"]["INFMAX_CONTAINER_WORKSPACE"] == "/workspace/InferenceX"
+    # Arbor's every bench gets server_env; InferenceX client 7d826199 needs GPU_COUNT (live test 2026-11-26 measured nothing)
+    assert c["server_env"]["GPU_COUNT"] == "4"
     assert c["server_flags"] == r["host"]["server_flags"]                      # the pristine launch, unchanged
     assert c["bench_script"] == "/workspace/Arbor/packs/agentx/validator/bench_agentx.sh"   # P6 job 299696 lacked it
     assert c["correctness_script"] == "/workspace/Arbor/packs/agentx/validator/correctness.sh"
