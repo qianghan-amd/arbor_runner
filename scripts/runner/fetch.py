@@ -200,7 +200,10 @@ def link_user_model(hub, repo, rev, user_path):
     if len(rev) != 40:
         sys.exit(f"[fetch] --user-model needs the full pinned revision of {repo}, got {rev!r}")
     checks = {}
-    with tempfile.TemporaryDirectory() as tmp:
+    # in the hub (node-local disk), not /tmp: v3-188's root disk was full and this download failed with ENOSPC while
+    # the node-local disk had 29 TB free (job 350767, 2026-11-30)
+    os.makedirs(hub, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=hub, prefix=".tmp-userpin-") as tmp:
         for name in COMPARE:
             mine = os.path.join(user_path, name)
             if not os.path.isfile(mine):

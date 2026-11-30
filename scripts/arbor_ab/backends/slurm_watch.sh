@@ -24,6 +24,7 @@ set -u
 W=$1; ONCE=${2:-}
 INTERVAL=${INTERVAL:-600}; STALE_S=${STALE_S:-1800}; MAX_RESUB=${MAX_RESUB:-3}
 QOS_LIMIT=${QOS_LIMIT:-4}; QUEUE_FREE=${QUEUE_FREE:-2}   # gate() for queued cells
+MAX_LAUNCH_RESTARTS=${MAX_LAUNCH_RESTARTS:-2}            # a pending job relaunched this often: move it off its node
 # the lock owner: $$ alone is not unique (a job step runs in its own PID namespace: pid 1 on v3-207, 2026-11-30)
 ME="$(hostname -s) $$ $RANDOM$RANDOM"
 # Update the deployed copy with a new file and mv, never in place: bash reads a running script from disk as it goes
@@ -69,7 +70,7 @@ gate() {   # gate <cell dir>: 0 = a queued cell may be submitted now. Only while
 }
 
 check() {   # one pass over $W/items; rewrites it
-    local out="" d job n info st reason acct rs node new
+    local out="" d job n info st reason acct rs node new sc restarts
     while read -r d job n; do
         [ -z "${d:-}" ] && continue
         # a CR (a file edited on Windows) made $((n + 1)) an arithmetic error, which aborts the whole pass
@@ -83,10 +84,19 @@ check() {   # one pass over $W/items; rewrites it
         info=$(squeue -h -j "$job" -o "%T|%R" </dev/null 2>/dev/null) || { wlog "squeue failed: pass skipped"; return 1; }
         if [ -n "$info" ]; then
             st=${info%%|*}; reason=${info#*|}
-            if [ "$st" = PENDING ] && [[ "$reason" == *JobHoldMaxRequeue* ]]; then
-                wlog "$d: job $job held by Spur after 5 requeues: cancel and resubmit"
-                touch "$d/.watch_ours_$job"; scancel "$job" </dev/null   # our cancel, not a person's (see below)
-                again
+            if [ "$st" = PENDING ]; then
+                # Spur retries a failed launch on the same node ("node has unfinished job cgroup cleanup", v3-120,
+                # job 350715, 2026-11-30: Restarts=4) and holds the job after 5 (JobHoldMaxRequeue). Burst preemption
+                # is a cancel, so Restarts > 0 here means launch failures: move away from that node early
+                sc=$(scontrol show job "$job" </dev/null 2>/dev/null)
+                restarts=$(echo "$sc" | grep -o 'Restarts=[0-9]*' | head -1 | cut -d= -f2)
+                node=$(echo "$sc" | grep -o 'SchedNodeList=[^ ]*' | head -1 | cut -d= -f2)
+                [[ "$node" =~ ^[A-Za-z0-9.-]+$ ]] || node=   # one plain host name only ("(null)" or a range: none)
+                if [[ "$reason" == *JobHoldMaxRequeue* ]] || [ "${restarts:-0}" -ge "$MAX_LAUNCH_RESTARTS" ]; then
+                    wlog "$d: job $job launch failed ${restarts:-?} times (reason $reason) on ${node:-?}: cancel, resubmit without it"
+                    touch "$d/.watch_ours_$job"; scancel "$job" </dev/null   # our cancel, not a person's (see below)
+                    again "$node"
+                fi
             fi
             out+="$d $job $n"$'\n'; continue
         fi

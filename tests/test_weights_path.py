@@ -81,3 +81,17 @@ def test_existing_download_wins_and_says_so(tmp_path, pinned_files):
 def test_short_revision_refused(tmp_path, pinned_files):
     with pytest.raises(SystemExit, match="full pinned revision"):
         fetch.link_user_model(str(tmp_path / "hub"), REPO, "abc123", str(user_dir(tmp_path)))
+
+
+def test_pin_check_downloads_into_the_hub_not_tmp(tmp_path, pinned_files):
+    # job 350767 (2026-11-30): /tmp on v3-188's root disk was full (ENOSPC) while the node-local hub disk had 29 TB free
+    hub_mod, seen = sys.modules["huggingface_hub"], []
+    inner = hub_mod.hf_hub_download
+    hub_mod.hf_hub_download = lambda repo, name, revision, cache_dir: seen.append(cache_dir) or inner(repo, name, revision, cache_dir)
+    hub = tmp_path / "hub"
+    try:
+        fetch.link_user_model(str(hub), REPO, REV, str(user_dir(tmp_path)))
+    except OSError:
+        pass   # the symlink at the end (Windows without symlink rights); the downloads come before it
+    assert seen and all(os.path.realpath(c).startswith(os.path.realpath(hub)) for c in seen)
+    assert not [p for p in hub.iterdir() if p.name.startswith(".tmp-userpin-")]   # removed afterwards
