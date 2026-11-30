@@ -22,7 +22,7 @@
 # epoch seconds). Log: <watch dir>/watch.log; new job ids also in <cell>/watch_jobs.
 set -u
 W=$1; ONCE=${2:-}
-INTERVAL=${INTERVAL:-600}; STALE_S=${STALE_S:-1800}; MAX_RESUB=${MAX_RESUB:-8}   # 8: five node faults in one hour on 11-30
+INTERVAL=${INTERVAL:-600}; STALE_S=${STALE_S:-1800}; MAX_RESUB=${MAX_RESUB:-16}   # 16: node faults and launch failures used 5 in 4 h on 11-30
 QOS_LIMIT=${QOS_LIMIT:-4}; QUEUE_FREE=${QUEUE_FREE:-2}   # gate() for queued cells
 MAX_LAUNCH_RESTARTS=${MAX_LAUNCH_RESTARTS:-2}            # a pending job relaunched this often: move it off its node
 # the lock owner: $$ alone is not unique (a job step runs in its own PID namespace: pid 1 on v3-207, 2026-11-30)

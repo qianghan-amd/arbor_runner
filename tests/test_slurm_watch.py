@@ -116,7 +116,7 @@ def test_watch_resubmit_limit_and_lock(tmp_path):
     (t / "sa_105").write_text("NODE_FAIL")
     (k / ".watch_over_105").touch()
     (t / "w").mkdir()
-    (t / "w" / "items").write_text(f"{k.as_posix()} 105 8\n")     # already resubmitted 8 times (MAX_RESUB): stop
+    (t / "w" / "items").write_text(f"{k.as_posix()} 105 16\n")    # already resubmitted 16 times (MAX_RESUB): stop
     assert once(t)["killed"][0] == "stop" and not (t / "calls").exists()
     # another live copy holds the lock: this one does nothing
     (t / "w" / "items").write_text(f"{k.as_posix()} 105 0\n")
