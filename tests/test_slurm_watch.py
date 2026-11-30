@@ -77,30 +77,35 @@ def test_watch_acts_on_each_case_and_never_on_pending(tmp_path):
     once_relaunched = cell(t, "relaunch1", "")           # one restart: not yet
     (t / "sq_111").write_text("PENDING|Resources\n")
     (t / "sc_111").write_text("   Restarts=1\n   NodeList=(null) SchedNodeList=crsuse2-m2m-v3-121\n")
+    # Spur names no node (352354): the node the cell's last job ran on (runner.log) is excluded
+    nameless = cell(t, "nameless", "campaign", node="crsuse2-m2m-v3-017")
+    (t / "sq_112").write_text("PENDING|JobHoldMaxRequeue\n")
+    (t / "sc_112").write_text("   Restarts=5\n   NodeList=(null)\n")
     (t / "w").mkdir()
     (t / "w" / "items").write_text("".join(f"{d.as_posix()} {j} 0\n" for d, j in [
         (run, 101), (pend, 102), (held, 103), (bad, 104), (killed, 105), (done, 106), (arbor, 107), (gone, 108),
-        (person, 109), (relaunch, 110), (once_relaunched, 111)]))
+        (person, 109), (relaunch, 110), (once_relaunched, 111), (nameless, 112)]))
 
     first = once(t)
     # the held and the relaunched job are acted on at once; a job that looks over waits one pass
     assert first["held"] == ["901", "1"] and first["badnode"] == ["104", "0"] and first["killed"] == ["105", "0"]
     assert first["running"] == ["101", "0"] and first["pending"] == ["102", "0"] and first["nosacct"] == ["108", "0"]
     assert first["relaunch"] == ["902", "1"] and first["relaunch1"] == ["111", "0"]
+    assert first["nameless"] == ["903", "1"] and "v3-017" in (nameless / "watch_exclude").read_text()
     assert "v3-120" in (relaunch / "watch_exclude").read_text()
 
     second = once(t)
-    assert second["badnode"] == ["903", "1"] and second["killed"] == ["904", "1"]
+    assert second["badnode"] == ["904", "1"] and second["killed"] == ["905", "1"]
     assert second["done"][0] == "done" and second["arborfail"][0] == "stop" and second["person"][0] == "stop"
     assert second["running"] == ["101", "0"] and second["pending"] == ["102", "0"] and second["nosacct"] == ["108", "0"]
     calls = (t / "calls").read_text().splitlines()
     assert calls[0] == "scancel 103" and "scancel 110" in calls and "scancel 111" not in calls
-    assert len([c for c in calls if c.startswith("sbatch")]) == 4
+    assert len([c for c in calls if c.startswith("sbatch")]) == 5
     assert any("crsuse2-m2m-v3-120" in c and "relaunch/job.sbatch" in c for c in calls)
     # the node fault: both exclude lists, the bad node added
     assert any("--exclude=crsuse2-m2m-v3-199,crsuse2-m2m-v3-202,crsuse2-m2m-v3-204" in c and "badnode/job.sbatch" in c
                for c in calls)
-    assert (bad / "watch_jobs").read_text().split()[-1] == "903"
+    assert (bad / "watch_jobs").read_text().split()[-1] == "904"
     assert "QOSMaxJobsPerUserLimit" not in (t / "w" / "watch.log").read_text()   # pending is never acted on
 
 

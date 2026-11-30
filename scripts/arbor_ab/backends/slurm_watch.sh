@@ -92,6 +92,10 @@ check() {   # one pass over $W/items; rewrites it
                 restarts=$(echo "$sc" | grep -o 'Restarts=[0-9]*' | head -1 | cut -d= -f2)
                 node=$(echo "$sc" | grep -o 'SchedNodeList=[^ ]*' | head -1 | cut -d= -f2)
                 [[ "$node" =~ ^[A-Za-z0-9.-]+$ ]] || node=   # one plain host name only ("(null)" or a range: none)
+                # Spur often names no node (352319, 352354: SchedNodeList empty). They failed right after 351100 was
+                # preempted on v3-017: the freed node, its cgroup cleanup unfinished, is picked again. So fall back to
+                # the node the cell's last job ran on
+                [ -z "$node" ] && node=$(grep -o 'start on [^ ]*' "$d/logs/runner.log" 2>/dev/null | tail -1 | cut -d' ' -f3)
                 if [[ "$reason" == *JobHoldMaxRequeue* ]] || [ "${restarts:-0}" -ge "$MAX_LAUNCH_RESTARTS" ]; then
                     wlog "$d: job $job launch failed ${restarts:-?} times (reason $reason) on ${node:-?}: cancel, resubmit without it"
                     touch "$d/.watch_ours_$job"; scancel "$job" </dev/null   # our cancel, not a person's (see below)
