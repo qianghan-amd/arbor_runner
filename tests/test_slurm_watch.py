@@ -10,11 +10,14 @@ from test_runner_sh import BASH
 WATCH = (REPO_ROOT / "scripts" / "arbor_ab" / "backends" / "slurm_watch.sh").as_posix()
 
 STUBS = {   # stub executables on PATH (exported functions do not reach a child bash on Git Bash)
-    "squeue": 'j=; while [ $# -gt 0 ]; do [ "$1" = -j ] && j=$2; shift; done; cat "$T/sq_$j" 2>/dev/null; exit 0',
+    # -j <id>: that job's line; without -j (squeue -u me -q qos): the user's jobs, one line each
+    "squeue": 'j=; while [ $# -gt 0 ]; do [ "$1" = -j ] && j=$2; shift; done; '
+              'if [ -n "$j" ]; then cat "$T/sq_$j" 2>/dev/null; else cat "$T/sq_user" 2>/dev/null; fi; exit 0',
     "sacct": 'j=; while [ $# -gt 0 ]; do [ "$1" = -j ] && j=$2; shift; done; '
              '[ -f "$T/sa_$j" ] && echo "$j $(cat "$T/sa_$j")"; exit 0',
-    "sbatch": 'echo "sbatch $*" >> "$T/calls"; n=$(( $(cat "$T/next" 2>/dev/null || echo 900) + 1 )); '
-              'echo $n > "$T/next"; echo "$n;cluster"',
+    "sbatch": '[ -e "$T/refuse" ] && { echo "QOSMaxSubmitJobPerUserLimit" >&2; exit 1; }; echo "sbatch $*" >> "$T/calls"; '
+              'n=$(( $(cat "$T/next" 2>/dev/null || echo 900) + 1 )); echo $n > "$T/next"; echo "$n;cluster"',
+    "id": 'echo qiangh',
     "scancel": 'echo "scancel $*" >> "$T/calls"',
     "hostname": 'echo slog-005',   # Git Bash's hostname has no -s
 }
@@ -62,9 +65,12 @@ def test_watch_acts_on_each_case_and_never_on_pending(tmp_path):
     arbor = cell(t, "arborfail", "failed:campaign")      # needs a person
     (t / "sa_107").write_text("FAILED")
     gone = cell(t, "nosacct", "campaign")                # not in squeue, sacct knows nothing yet: wait
+    person = cell(t, "person", "")                       # a person cancelled it while pending: their call, stop
+    (t / "sa_109").write_text("CANCELLED")
     (t / "w").mkdir()
     (t / "w" / "items").write_text("".join(f"{d.as_posix()} {j} 0\n" for d, j in [
-        (run, 101), (pend, 102), (held, 103), (bad, 104), (killed, 105), (done, 106), (arbor, 107), (gone, 108)]))
+        (run, 101), (pend, 102), (held, 103), (bad, 104), (killed, 105), (done, 106), (arbor, 107), (gone, 108),
+        (person, 109)]))
 
     first = once(t)
     # the held job is acted on at once; a job that looks over waits one pass
@@ -73,7 +79,7 @@ def test_watch_acts_on_each_case_and_never_on_pending(tmp_path):
 
     second = once(t)
     assert second["badnode"] == ["902", "1"] and second["killed"] == ["903", "1"]
-    assert second["done"][0] == "done" and second["arborfail"][0] == "stop"
+    assert second["done"][0] == "done" and second["arborfail"][0] == "stop" and second["person"][0] == "stop"
     assert second["running"] == ["101", "0"] and second["pending"] == ["102", "0"] and second["nosacct"] == ["108", "0"]
     calls = (t / "calls").read_text().splitlines()
     assert calls[0] == "scancel 103" and len([c for c in calls if c.startswith("sbatch")]) == 3
@@ -98,3 +104,37 @@ def test_watch_resubmit_limit_and_lock(tmp_path):
     (t / "w" / "lock" / "owner").write_text("slog-006 4242")
     (t / "w" / "lock" / "hb").touch()
     assert once(t)["killed"] == ["105", "0"] and not (t / "calls").exists()
+
+
+def test_refused_sbatch_is_retried_and_queued_cells_wait_for_two_free_slots(tmp_path):
+    # 2026-11-30 live test: burst's submit limit (4 per user) refused the resubmit and the watcher dropped the cell
+    t = tmp_path
+    k = cell(t, "killed", "campaign")
+    (t / "sa_105").write_text("PREEMPTED")
+    (k / ".watch_over_105").touch()
+    held = cell(t, "held", "campaign")
+    (t / "sq_103").write_text("PENDING|JobHoldMaxRequeue\n")
+    j1, j2 = cell(t, "j1", ""), cell(t, "j2", "")
+    (t / "w").mkdir()
+    (t / "w" / "items").write_bytes("".join(f"{d.as_posix()} {j} 0\n" for d, j in [
+        (k, 105), (held, 103), (j1, "queued"), (j2, "queued")]).encode())
+    (t / "refuse").touch()
+    (t / "sq_user").write_text("a\nb\nc\nd\n")                 # 4 of 4 used
+    first = once(t)
+    assert first["killed"] == ["105", "0"] and first["held"] == ["103", "0"]      # kept, not dropped
+    assert first["j1"] == ["queued", "0"] and first["j2"] == ["queued", "0"]
+    # the held job is gone now (we cancelled it); a slot frees: 3 of 4 used, still not 2 free -> queued cells wait
+    (t / "sq_103").unlink()
+    (t / "sa_103").write_text("CANCELLED")
+    (t / "refuse").unlink()
+    (t / "sq_user").write_text("a\nb\nc\n")
+    second = once(t)
+    assert second["killed"] == ["901", "1"]
+    assert second["held"] == ["103", "0"]                     # over once: acts next pass
+    assert second["j1"] == ["queued", "0"] and second["j2"] == ["queued", "0"]
+    (t / "sq_user").write_text("a\nb\n")                     # 2 free: one queued cell (the first) goes
+    third = once(t)
+    assert third["held"] == ["902", "1"]                      # our own cancel, not a person's: resubmitted
+    assert third["j1"] == ["903", "0"]
+    # j2 saw the same 2 free slots in this pass (the stub's count does not grow): in the real queue j1 now uses one
+    assert third["j2"] in (["queued", "0"], ["904", "0"])
