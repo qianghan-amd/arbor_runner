@@ -92,6 +92,21 @@ def test_orchestrator_runs_on_any_backend(tmp_path):
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
+def test_stage_only_copies_and_submits_nothing(tmp_path):
+    # offline window 2026-11-30: the run goes to the cluster now, a cluster-side watcher submits it later
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    (tmp_path / "cluster").mkdir()
+    req = {"commit": sha, "mode": "smoke", "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    run_dir = REPO_ROOT / "runs" / rc["run_id"]
+    try:
+        assert fake.submitted == [] and rc["staged_only"] and not rc["submitted"] and rc["cells"][0]["job_id"] is None
+        assert (tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "runner.sh").exists()
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
 def test_relative_weights_path_refused(tmp_path):
     import pytest
     sha = _git_repo(tmp_path / "arbor")

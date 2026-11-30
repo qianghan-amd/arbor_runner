@@ -103,7 +103,7 @@ def load_record_file(t):
     return r, why
 
 
-def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False, now=None, records=None):
+def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False, now=None, records=None, stage_only=False):
     """Render runs/<run_id>/ and (unless dry_run) start one job per cell through `backend`. Returns run_config."""
     mode = req.get("mode", "campaign")   # default: campaign only (user decision 2026-11-20)
     # GSM8K is off unless the request asks for it (user decision 2026-11-20); `skip_gsm8k: true` (older requests) still wins
@@ -213,6 +213,15 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
 
     backend.stage(run_id, run_dir, cells, [tar])
     shutil.rmtree(tmp)
+    if stage_only:
+        # --stage-only: everything is on the cluster, no job yet; a cluster-side watcher submits it later
+        # (backends/slurm_watch.sh, items line "<remote dir> queued 0"; offline window 2026-11-30)
+        for c in cells:
+            c["job_id"] = None
+        run_config["staged_only"] = True
+        write(rc_path, json.dumps(run_config, indent=2) + "\n")
+        print("staged, not submitted; queue with: " + "; ".join(f"{c['remote_dir']} queued 0" for c in cells))
+        return run_config
     ids, err = backend.submit(cells)
     for c, j in zip(cells, ids):
         c["job_id"] = j
@@ -227,13 +236,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--request", type=Path, required=True)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--stage-only", action="store_true", help="copy the run to the cluster, submit nothing (a watcher does)")
     ap.add_argument("--site", help="local.yaml site (default: the request's `site`, else local.yaml default_site)")
     args = ap.parse_args()
     local = config.load_local()
     req = yaml.safe_load(args.request.read_text(encoding="utf-8"))
     backend = backends.for_site(local, args.site or req.get("site"))
-    rc = submit(req, args.request, backend, (REPO_ROOT / local["arbor"]["clone"]).resolve(), dry_run=args.dry_run)
-    return 0 if args.dry_run or rc["submitted"] else 1
+    rc = submit(req, args.request, backend, (REPO_ROOT / local["arbor"]["clone"]).resolve(), dry_run=args.dry_run,
+                stage_only=args.stage_only)
+    return 0 if args.dry_run or args.stage_only or rc["submitted"] else 1
 
 
 if __name__ == "__main__":
