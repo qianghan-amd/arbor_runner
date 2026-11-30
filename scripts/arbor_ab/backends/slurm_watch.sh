@@ -24,7 +24,9 @@ set -u
 W=$1; ONCE=${2:-}
 INTERVAL=${INTERVAL:-600}; STALE_S=${STALE_S:-1800}; MAX_RESUB=${MAX_RESUB:-3}
 QOS_LIMIT=${QOS_LIMIT:-4}; QUEUE_FREE=${QUEUE_FREE:-2}   # gate() for queued cells
-ME="$(hostname -s) $$"
+# the lock owner: $$ alone is not unique (a job step runs in its own PID namespace: pid 1 on v3-207, 2026-11-30)
+ME="$(hostname -s) $$ $RANDOM$RANDOM"
+# Update the deployed copy with a new file and mv, never in place: bash reads a running script from disk as it goes
 wlog() { echo "$(date -u +%FT%TZ) [$ME] $*" >> "$W/watch.log"; }
 
 lock() {   # 0 = this copy is the one that acts
