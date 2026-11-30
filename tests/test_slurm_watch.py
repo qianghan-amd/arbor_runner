@@ -1,0 +1,100 @@
+"""scripts/arbor_ab/backends/slurm_watch.sh (the cluster-side watcher for the offline window 2026-11-30) with squeue,
+sacct, sbatch, scancel and hostname stubbed: the scheduler's answers come from files in the test dir."""
+import os
+import subprocess
+
+from arbor_ab import REPO_ROOT
+
+from test_runner_sh import BASH
+
+WATCH = (REPO_ROOT / "scripts" / "arbor_ab" / "backends" / "slurm_watch.sh").as_posix()
+
+STUBS = {   # stub executables on PATH (exported functions do not reach a child bash on Git Bash)
+    "squeue": 'j=; while [ $# -gt 0 ]; do [ "$1" = -j ] && j=$2; shift; done; cat "$T/sq_$j" 2>/dev/null; exit 0',
+    "sacct": 'j=; while [ $# -gt 0 ]; do [ "$1" = -j ] && j=$2; shift; done; '
+             '[ -f "$T/sa_$j" ] && echo "$j $(cat "$T/sa_$j")"; exit 0',
+    "sbatch": 'echo "sbatch $*" >> "$T/calls"; n=$(( $(cat "$T/next" 2>/dev/null || echo 900) + 1 )); '
+              'echo $n > "$T/next"; echo "$n;cluster"',
+    "scancel": 'echo "scancel $*" >> "$T/calls"',
+    "hostname": 'echo slog-005',   # Git Bash's hostname has no -s
+}
+
+
+def cell(t, name, state, node="crsuse2-m2m-v3-150"):
+    d = t / name
+    (d / "logs").mkdir(parents=True)
+    (d / "state").write_text(state)
+    (d / "job.sbatch").write_text("#!/bin/bash\n#SBATCH --exclude=crsuse2-m2m-v3-199,crsuse2-m2m-v3-204\n")
+    (d / "logs" / "runner.log").write_text(f"[runner] x prepare: start on {node} job=1\n")
+    return d
+
+
+def once(t):
+    b = t / "bin"
+    if not b.exists():
+        b.mkdir()
+        for name, body in STUBS.items():
+            (b / name).write_bytes(f"#!/bin/bash\n{body}\n".encode())
+    # PATH needs the POSIX form on Git Bash ("C:/..." splits at its colon)
+    script = (f"export T={t.as_posix()}\nB='{b.as_posix()}'; command -v cygpath >/dev/null && B=$(cygpath -u \"$B\")\n"
+              f"export PATH=$B:$PATH\nbash {WATCH} {(t / 'w').as_posix()} --once\n")
+    p = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=900,
+                       env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    items = (t / "w" / "items").read_text().split("\n")
+    return {line.split()[0].rsplit("/", 1)[-1]: line.split()[1:] for line in items if line.strip()}
+
+
+def test_watch_acts_on_each_case_and_never_on_pending(tmp_path):
+    t = tmp_path
+    run = cell(t, "running", "campaign")                 # in the queue: nothing
+    (t / "sq_101").write_text("RUNNING|None\n")
+    pend = cell(t, "pending", "")                        # QOS limit: waiting, nothing
+    (t / "sq_102").write_text("PENDING|QOSMaxJobsPerUserLimit\n")
+    held = cell(t, "held", "campaign")                   # Spur held it after 5 requeues: cancel + resubmit
+    (t / "sq_103").write_text("PENDING|JobHoldMaxRequeue\n")
+    bad = cell(t, "badnode", "failed:prepare", node="crsuse2-m2m-v3-202")   # node fault: resubmit without the node
+    (t / "sa_104").write_text("FAILED")
+    killed = cell(t, "killed", "campaign")               # over with the runner mid-phase: resubmit
+    (t / "sa_105").write_text("PREEMPTED")
+    done = cell(t, "done", "done")
+    (t / "sa_106").write_text("COMPLETED")
+    arbor = cell(t, "arborfail", "failed:campaign")      # needs a person
+    (t / "sa_107").write_text("FAILED")
+    gone = cell(t, "nosacct", "campaign")                # not in squeue, sacct knows nothing yet: wait
+    (t / "w").mkdir()
+    (t / "w" / "items").write_text("".join(f"{d.as_posix()} {j} 0\n" for d, j in [
+        (run, 101), (pend, 102), (held, 103), (bad, 104), (killed, 105), (done, 106), (arbor, 107), (gone, 108)]))
+
+    first = once(t)
+    # the held job is acted on at once; a job that looks over waits one pass
+    assert first["held"] == ["901", "1"] and first["badnode"] == ["104", "0"] and first["killed"] == ["105", "0"]
+    assert first["running"] == ["101", "0"] and first["pending"] == ["102", "0"] and first["nosacct"] == ["108", "0"]
+
+    second = once(t)
+    assert second["badnode"] == ["902", "1"] and second["killed"] == ["903", "1"]
+    assert second["done"][0] == "done" and second["arborfail"][0] == "stop"
+    assert second["running"] == ["101", "0"] and second["pending"] == ["102", "0"] and second["nosacct"] == ["108", "0"]
+    calls = (t / "calls").read_text().splitlines()
+    assert calls[0] == "scancel 103" and len([c for c in calls if c.startswith("sbatch")]) == 3
+    # the node fault: both exclude lists, the bad node added
+    assert any("--exclude=crsuse2-m2m-v3-199,crsuse2-m2m-v3-202,crsuse2-m2m-v3-204" in c and "badnode/job.sbatch" in c
+               for c in calls)
+    assert (bad / "watch_jobs").read_text().split()[-1] == "902"
+    assert "QOSMaxJobsPerUserLimit" not in (t / "w" / "watch.log").read_text()   # pending is never acted on
+
+
+def test_watch_resubmit_limit_and_lock(tmp_path):
+    t = tmp_path
+    k = cell(t, "killed", "campaign")
+    (t / "sa_105").write_text("NODE_FAIL")
+    (k / ".watch_over_105").touch()
+    (t / "w").mkdir()
+    (t / "w" / "items").write_text(f"{k.as_posix()} 105 3\n")     # already resubmitted 3 times: stop
+    assert once(t)["killed"][0] == "stop" and not (t / "calls").exists()
+    # another live copy holds the lock: this one does nothing
+    (t / "w" / "items").write_text(f"{k.as_posix()} 105 0\n")
+    (t / "w" / "lock").mkdir()
+    (t / "w" / "lock" / "owner").write_text("slog-006 4242")
+    (t / "w" / "lock" / "hb").touch()
+    assert once(t)["killed"] == ["105", "0"] and not (t / "calls").exists()
