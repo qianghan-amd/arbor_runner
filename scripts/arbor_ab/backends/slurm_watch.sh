@@ -132,8 +132,11 @@ check() {   # one pass over $W/items; rewrites it
                 again "$node" ;;
             *:failed:*) wlog "$d: job $job $st in $rs: needs a person, stop"; job=stop ;;
             *)
-                wlog "$d: job $job $st with the runner in '${rs:-no state}' (killed, preempted or node lost): resubmit"
-                again ;;
+                # without the node it ran on: a resubmit placed there again failed its launch 5 times ("unfinished job
+                # cgroup cleanup": v3-017 for J1, v3-030 for J2, 2026-11-30), ~30 min lost each time
+                node=$(grep -o 'start on [^ ]*' "$d/logs/runner.log" 2>/dev/null | tail -1 | cut -d' ' -f3)
+                wlog "$d: job $job $st with the runner in '${rs:-no state}' (killed, preempted or node lost) on ${node:-?}: resubmit without it"
+                again "$node" ;;
         esac
         out+="$d $job $n"$'\n'
     done < "$W/items"

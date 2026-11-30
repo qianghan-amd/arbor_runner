@@ -96,6 +96,7 @@ def test_watch_acts_on_each_case_and_never_on_pending(tmp_path):
 
     second = once(t)
     assert second["badnode"] == ["904", "1"] and second["killed"] == ["905", "1"]
+    assert "crsuse2-m2m-v3-150" in (killed / "watch_exclude").read_text()   # preempted: not back on the same node
     assert second["done"][0] == "done" and second["arborfail"][0] == "stop" and second["person"][0] == "stop"
     assert second["running"] == ["101", "0"] and second["pending"] == ["102", "0"] and second["nosacct"] == ["108", "0"]
     calls = (t / "calls").read_text().splitlines()
