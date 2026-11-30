@@ -266,8 +266,11 @@ def test_cancel_sends_term_first(monkeypatch):
     from arbor_ab.backends import slurm
     s = slurm.cancel_script("312964", "/w/runs/r/c")
     assert "srun --jobid=$J --overlap" in s and "pkill -TERM -f 'runner[.]sh /w/runs/r/c$'" in s
-    assert "seq 1 18" in s and s.strip().endswith("scancel $J && echo killed") and s.startswith("J=312964;")
+    assert "seq 1 18" in s and s.strip().endswith("echo killed; }") and s.startswith("J=312964;")
     assert "echo already-ended" in s.splitlines()[0]
+    # the state says cancelled after either path (354908, 2026-11-30: the trap kept "before"), never over a done cell
+    mark = "S=/w/runs/r/c/state; [ \"$(cat $S 2>/dev/null)\" = done ] || echo cancelled > $S"
+    assert s.count(mark) == 2
     b = crusoe_slurm.CrusoeSlurm(LOCAL, CLUSTER)
     seen = []
     class P:
@@ -304,3 +307,24 @@ def test_login_host_falls_back_to_one_that_answers(monkeypatch):
     assert b.login_candidates() == ["u@slog-006", "u@slog-005"]
     assert b.host == "u@slog-005" and b.host == "u@slog-005" and tried == ["u@slog-006", "u@slog-005"]   # probed once
     assert crusoe_slurm.CrusoeSlurm(LOCAL, CLUSTER).host == "h"   # no choice: no probe
+
+
+def test_cancel_script_marks_the_state(tmp_path):
+    # run the real script with a pending job (scancel path): the state becomes cancelled; a done cell stays done
+    import os
+    from arbor_ab.backends import slurm
+    from test_runner_sh import BASH
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "squeue").write_bytes(b"#!/bin/bash\ncase \"$*\" in *%T*) echo PENDING;; esac\nexit 0\n")
+    (b / "scancel").write_bytes(b"#!/bin/bash\nexit 0\n")
+    for start, end in (("before", "cancelled"), ("done", "done")):
+        cell = tmp_path / f"c_{start}"
+        cell.mkdir()
+        (cell / "state").write_text(start)
+        script = slurm.cancel_script("1", cell.as_posix())
+        run = (f"B='{b.as_posix()}'; command -v cygpath >/dev/null && B=$(cygpath -u \"$B\")\nexport PATH=$B:$PATH\n" + script)
+        p = subprocess.run([BASH, "-c", run], capture_output=True, text=True, timeout=900,
+                           env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+        assert "killed" in p.stdout, p.stdout + p.stderr
+        assert (cell / "state").read_text().strip() == end

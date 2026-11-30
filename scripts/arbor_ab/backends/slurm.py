@@ -237,14 +237,18 @@ def cancel_script(job_id, cell_dir):
     """A running job: SIGTERM to our runner on its node (a step in the job: srun --overlap; pkill on the runner's
     unique cell path), so its EXIT trap stops the server and removes the container; wait up to 90 s for the job to
     leave the queue; else (or a pending job) scancel. Spur's scancel kills with SIGKILL whatever -s says (Crusoe
-    312964, 313020 with -s TERM -b, 2026-11-25: ExitCode 0:9), which skips the trap."""
+    312964, 313020 with -s TERM -b, 2026-11-25: ExitCode 0:9), which skips the trap.
+    The state file is set to "cancelled" here once the job is over (unless the cell is done): the runner's trap sees
+    $? = 143 only when the TERM lands between commands; with a child in the foreground it saw another status and kept
+    the phase as its state (Crusoe 354908, 2026-11-30: state "before", rc 143), and a KILL skips the trap."""
+    mark = f"S={cell_dir}/state; [ \"$(cat $S 2>/dev/null)\" = done ] || echo cancelled > $S"
     return (f"J={job_id}; [ -z \"$(squeue -h -j $J -o %T 2>/dev/null)\" ] && {{ echo already-ended; exit 0; }}\n"
             f"N=$(squeue -h -j $J -o %N 2>/dev/null)\n"
             f"if [ -n \"$N\" ] && [ \"$(squeue -h -j $J -o %T 2>/dev/null)\" = RUNNING ] && timeout 90 srun --jobid=$J "
             f"--overlap -w \"$N\" -N1 -n1 pkill -TERM -f 'runner[.]sh {cell_dir}$' >/dev/null 2>&1; then\n"
-            f"  for i in $(seq 1 18); do [ -z \"$(squeue -h -j $J -o %T 2>/dev/null)\" ] && {{ echo ended-on-term; exit 0; }}; sleep 5; done\n"
+            f"  for i in $(seq 1 18); do [ -z \"$(squeue -h -j $J -o %T 2>/dev/null)\" ] && {{ {mark}; echo ended-on-term; exit 0; }}; sleep 5; done\n"
             f"fi\n"
-            f"scancel $J && echo killed\n")
+            f"scancel $J && {{ {mark}; echo killed; }}\n")
 
 
 def hold_options(opts):
