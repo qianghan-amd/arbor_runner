@@ -38,6 +38,7 @@ bad_nodes:
   crsuse2-m2m-v3-194: "containerd broken, same as v3-202: docker pull fails, overlayfs snapshots dir missing (2026-11-28: job 334576)"
   crsuse2-m2m-v3-195: "containerd broken, same as v3-202/v3-194: overlayfs snapshots dir missing (2026-11-30: job 349997)"
   crsuse2-m2m-v3-182: "containerd broken, same as v3-202/194/195: overlayfs snapshots dir missing (2026-11-30: job 351654)"
+  crsuse2-m2m-v3-207: "containerd broken (overlayfs snapshots dir missing under /mnt/m2m_nobackup/containerd), root disk 98 % full (2026-11-30, hold 346215's node3; per its owner)"
   crsuse2-m2m-v3-172: "another user's container (yitiwang_atom_172, up since 2026-11-19) holds ~72 % of every GPU (job 313249, 2026-11-26)"
 # LLM gateway for Arbor's agents (format of the earlier campaigns' gateway.env, verified 2026-11-19). The subscription
 # key itself is never here: scripts/setup_remote.py writes it into <work_root>/secrets/gateway.env (mode 600).
