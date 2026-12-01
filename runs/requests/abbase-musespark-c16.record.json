@@ -27,7 +27,23 @@
       "SGLANG_USE_AITER": "1",
       "SGLANG_USE_AITER_UNIFIED_ATTN": "1",
       "MODEL_PREFIX": "musespark",
-      "FRAMEWORK": "sglang"
+      "FRAMEWORK": "sglang",
+      "HF_HUB_CACHE": "/hf-hub",
+      "AIPERF_HTTP_TCP_USER_TIMEOUT": "900000",
+      "AIPERF_REQUIRED_SERVER_METRIC_PREFIX": "sglang:",
+      "PRECISION": "fp4",
+      "SPEC_DECODING": "dflash",
+      "RUNNER_TYPE": "mi355x",
+      "IMAGE": "lmsysorg/sglang-rocm:muse-spark-open",
+      "TP": "4",
+      "EP_SIZE": "4",
+      "DP_ATTENTION": "false",
+      "KV_OFFLOADING": "none",
+      "TOTAL_CPU_DRAM_GB": "0",
+      "DURATION": "3600",
+      "WEKA_LOADER_OVERRIDE": "semianalysis_cc_traces_weka_062126_256k",
+      "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+      "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache"
     }
   },
   "fingerprint": {
