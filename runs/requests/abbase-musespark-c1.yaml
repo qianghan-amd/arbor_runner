@@ -1,0 +1,10 @@
+# Arbor-AB baseline (Qiang 2026-11-30 12:26 via master): Muse Spark, 24 h campaign, before + campaign + after.
+# Runs inside hold 346215 (ctrl-dir step), not on burst: this file is staged with --stage-only.
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: full
+campaign_minutes: 420   # 7 h version: the 14 h one no longer fits (laptop dropped during staging 11-30 23:56-00:06; hold 346215 ends 12-01 20:42)
+targets:
+- model: muse_spark
+  target: c1_p90
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}   # runs inside hold 346215 (hyperloom); only the wall-time check uses this

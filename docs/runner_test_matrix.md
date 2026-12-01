@@ -94,8 +94,15 @@ Formal live test (approved by the user, 2026-11-26): CI 45587499093 (DSv4.1 Flas
 **Corrected 2026-11-28: the campaign measured nothing.** Arbor's root baseline and iterations 2/3/6 all logged
 "Missing required environment variable: GPU_COUNT" (InferenceX client 7d826199 needs it; CI sets it, the runner did
 not). Fixed in bc8359d (runner bench) and ac5bf11 (Arbor's benches, through server_env); the report now flags such a
-campaign as "NOT MEASURED" (7a6e487). This test must be rerun. Found on the way: github_relay left zip files open, so
-NFS refused the temp-dir cleanup and the hardware check read "None" (fixed, 7c16670).
+campaign as "NOT MEASURED" (7a6e487). Found on the way: github_relay left zip files open, so NFS refused the temp-dir
+cleanup and the hardware check read "None" (fixed, 7c16670).
+
+**Rerun (2026-11-30, J1): measured, 2 kept.** Same CI point and Arbor commit, campaign 480 min, Crusoe burst, run
+20261130-014423_619dd4ce_live2-dsv41-45587499093. Job 352384 on v3-242 (attempt 4) SUCCEEDED 7:33: Arbor exit deadline,
+8 iterations, **kept 2**; root baseline e2e_norm P90 212.186 (its AgentX aggregate saved: the GPU_COUNT fix works inside
+Arbor). Attempts 1-3 ended on node faults (v3-195 containerd, v3-188 /tmp full -> fetch fix 3dfed7b), a launch failure on
+a node with unfinished cgroup cleanup, and a preemption. A cluster-side keeper (backends/slurm_watch.sh in hold 346215's
+node3) resubmitted each time; the full A/B (J2) was stopped after 4 preemptions in 'before' (burst cannot hold ~11.5 h).
 
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
