@@ -2,7 +2,7 @@
 # Runs inside hold 346215 (ctrl-dir step), not on burst: this file is staged with --stage-only.
 commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
 mode: full
-campaign_minutes: 420   # 7 h version: the 14 h one no longer fits (laptop dropped during staging 11-30 23:56-00:06; hold 346215 ends 12-01 20:42)
+campaign_minutes: 1440   # full 24 h baseline (Qiang 12-01, hold 374644, 48 h)
 targets:
 - model: muse_spark
   target: c1_p90
