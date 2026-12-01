@@ -258,3 +258,13 @@ def test_bench_sweep_restart_each_server_per_concurrency(tmp_path):
     assert [(cell / "bench" / f"c{c}" / "server.log").read_text().strip() for c in (1, 4, 16)] == \
         ["server 1", "server 2", "server 3"]
     assert "server for concurrency 4 did not start" in log
+
+
+def test_weights_mount_is_the_whole_hub():
+    # 2026-12-01: Muse Spark's tokenizer.json -> models--X/blobs/<sha> -> <hub>/blobs/7a/<sha>; mounting only models--X
+    # left it dangling in the container (sglang: "Couldn't instantiate the backend tokenizer")
+    line = re.search(r'^\s*case "\$WEIGHTS_PATH" in .*esac$', RUNNER, re.M).group(0).strip()
+    w = "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open/snapshots/17159bf7"
+    p = subprocess.run([BASH, "-c", f'WEIGHTS_PATH={w}; wroot=$WEIGHTS_PATH; {line}; echo "$wroot"'],
+                       capture_output=True, text=True, timeout=900, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    assert p.stdout.strip() == "/shared_nfs/huggingface/hub", p.stdout + p.stderr

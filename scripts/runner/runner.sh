@@ -262,9 +262,10 @@ prepare() {
         local wmount=() wroot
         if [ -n "${WEIGHTS_PATH:-}" ]; then
             wroot=$WEIGHTS_PATH
-            # an HF hub snapshot's shards are relative links into ../../blobs: mount the whole models--X entry
-            # (the shared hub's DSv4.1, Kimi K3 and GLM-5.2 snapshots are laid out so, verified 2026-11-19)
-            case "$WEIGHTS_PATH" in */models--*/snapshots/*) wroot=${WEIGHTS_PATH%/snapshots/*} ;; esac
+            # an HF hub snapshot's files are relative links into ../../blobs, and some of those blobs link on into the
+            # hub's own sharded store <hub>/blobs/<xx>/ (Muse Spark tokenizer.json, 2026-12-01: dangling in the
+            # container, sglang could not build its tokenizer): mount the whole hub, read-only
+            case "$WEIGHTS_PATH" in */models--*/snapshots/*) wroot=${WEIGHTS_PATH%/models--*} ;; esac
             wmount=(-v "$wroot:$wroot:ro")
         fi
         docker run -d --name "$CONTAINER" --entrypoint /bin/bash ${wmount[@]+"${wmount[@]}"} \
