@@ -1,0 +1,76 @@
+"""scripts/export_kept_tree.py: filters, scrubbing, caps and the append-only rule (offline: the collected data is built
+here as the login-node program returns it)."""
+import base64
+import json
+import sys
+
+import pytest
+
+from arbor_ab import REPO_ROOT
+
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import export_kept_tree as ekt  # noqa: E402
+
+PATCH = ("diff --git a/models/x.py b/models/x.py\n--- a/models/x.py\n+++ b/models/x.py\n@@ -1 +1 @@\n-a\n+b\n"
+         "diff --git a/arbor/prof/run.rocprofv3 b/arbor/prof/run.rocprofv3\nnew file mode 100644\n+huge trace\n"
+         "diff --git a/lib/k.so b/lib/k.so\nGIT binary patch\nliteral 3\nabc\n")
+
+
+def got(patch=PATCH, extra=None, keeps=2):
+    files = {"tree/tree.patch": patch.encode(), "tree/config.json": json.dumps(
+                 {"server_flags": "--tp 4", "server_env": {"API_KEY": "sk-ant-" + "a" * 40, "X": "1"}}).encode(),
+             "tree/outside.json": b"{}", "tree/scratch.patch": b"",
+             "cell/campaign_exit.json": json.dumps({"reason": "deadline", "iteration": 8, "keeps": keeps}).encode(),
+             "cell/sessions/full/kept.json": json.dumps({"workspace": "5a61d57", "iteration": 8}).encode(),
+             "cell/baseline_record.json": json.dumps({"epoch_id": "e1", "model": "dsv41flash",
+                                                      "target": {"key": "c1_p90"},
+                                                      "fingerprint": {"image": "img", "image_digest": "sha256:ab"}}).encode()}
+    files.update(extra or {})
+    return {"files": {k: base64.b64encode(v).decode() for k, v in files.items()}, "skipped": {}, "nodes": ["v3-242"],
+            "checkpoint": {"bars": {"baseline": 215.9, "best_metric": 225.0, "metric_name": "p90"},
+                           "history": {"root": "48db39d", "head": "5a61d57"}, "fingerprint": {"root_tree": "6c42"}},
+            "ledger_keeps": [{"type": "KEEP", "iteration": 7}]}
+
+
+RC = {"run_id": "r1", "mode": "campaign", "commit": "619dd4ce", "ci_run": "45587499093", "cells": []}
+
+
+def test_patch_filter_drops_profiler_output_and_binaries():
+    p, dropped = ekt.filter_patch(PATCH)
+    assert "models/x.py" in p and "rocprofv3" not in p and "GIT binary patch" not in p
+    assert dropped == ["arbor/prof/run.rocprofv3", "lib/k.so"]
+
+
+def test_scrub_replaces_credential_shaped_strings():
+    t, n = ekt.scrub('key=sk-ant-' + 'b' * 40 + ' token: "' + 'z' * 24 + '" ghp_' + 'c' * 36 + ' api_key=dummy')
+    assert n == 3 and "sk-ant-bbbb" not in t and "zzzz" not in t and "ghp_cccc" not in t and "api_key=dummy" in t
+
+
+def test_build_writes_the_rebuild_set_with_a_manifest():
+    files = ekt.build(None, "c", got(), RC)
+    for name in ("tree.patch", "kept_arbor_config.json", "outside.json", "checkpoint.json", "keeps.json", "run.json",
+                 "results.json", "README.md", "manifest.json"):
+        assert name in files, name
+    assert "scratch.patch" not in files                              # empty: not written
+    man = json.loads(files["manifest.json"])
+    assert man["notes"]["patch_sections_dropped"] == ["arbor/prof/run.rocprofv3", "lib/k.so"]
+    assert man["notes"]["redacted"] == {"kept_arbor_config.json": 1} and b"sk-ant-aaaa" not in files["kept_arbor_config.json"]
+    import hashlib
+    assert all(man["files"][n]["sha256"] == hashlib.sha256(files[n]).hexdigest() for n in man["files"])
+    run = json.loads(files["run.json"])
+    assert (run["base_commit"], run["kept_head"], run["image_digest"], run["nodes"]) == ("48db39d", "5a61d57", "sha256:ab", ["v3-242"])
+    assert "git apply tree.patch" in files["README.md"].decode() and json.loads(files["keeps.json"])["keeps"] == 2
+
+
+def test_caps_drop_big_files_and_keep_the_patch_first(monkeypatch):
+    monkeypatch.setattr(ekt, "MAX_FILE", 400)
+    files = ekt.build(None, "c", got(extra={"history/history.bundle": b"B" * 1000}), RC)
+    man = json.loads(files["manifest.json"])
+    assert "history.bundle" not in files and "history.bundle" in man["notes"]["dropped"] and "tree.patch" in files
+
+
+def test_append_only(tmp_path):
+    ekt.write(tmp_path, "r1", "c", {"a.txt": b"1"})
+    with pytest.raises(SystemExit, match="append-only"):
+        ekt.write(tmp_path, "r1", "c", {"a.txt": b"2"})
+    assert (tmp_path / "kept-tree" / "r1" / "c" / "a.txt").read_bytes() == b"1"
