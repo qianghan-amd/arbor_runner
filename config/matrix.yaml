@@ -30,6 +30,8 @@ models:
     targets:
       c16_tput: { kind: tput, conc: 16, expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
       c1_p90:   { kind: p90,  conc: 1,  expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
+      # arbor-ci first version (Qiang 2026-12-01): CI 42879019953's own c6 TP8 recipe (override_tp8_c6, stream-interval 50)
+      c6_p90:   { kind: p90,  conc: 6,  expected_host: { framework: sglang, tp: 8, ep: 8, dcp: 1 } }
   kimik3:
     infmax_prefix: kimik3   # InferenceX MODEL_PREFIX (CI artifact names); from the stored baselines
     status: active

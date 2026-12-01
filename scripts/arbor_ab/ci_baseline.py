@@ -437,7 +437,9 @@ def build_draft(model, tgt, run, bmk_name, bmk, cmd, model_rev, corpus_id, corpu
     point = {"IMAGE": image, "TP": cmd["tp"] or bmk.get("tp"), "EP_SIZE": bmk.get("ep"), "PRECISION": bmk.get("precision"),
              "DP_ATTENTION": bmk.get("dp_attention"), "KV_OFFLOADING": bmk.get("kv_offloading"),
              "SPEC_DECODING": bmk.get("spec_decoding")}
-    env.update({k: str(v) for k, v in point.items() if k in env and v is not None})
+    # set even when the template lacks the key: an older stored template (muse_spark c16_tput, epoch 8a76a78e41) has
+    # no TP/EP_SIZE, and bench_agentx.sh then defaults to TP=8 EP_SIZE=1 whatever the CI point ran (2026-12-01)
+    env.update({k: str(v) for k, v in point.items() if v is not None})
     if tpl["model"] != model:   # a template of another model: only its generic bench keys; the rest from the CI run
         env = {k: v for k, v in env.items() if k in GENERIC_BENCH_KEYS or (server_env or {}).get(k) == v}
         hw = (bmk.get("hw") or "").split(":")[-1].split("-")[0]

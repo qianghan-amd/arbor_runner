@@ -4,8 +4,10 @@ from arbor_ab import config
 def test_matrix_cells():
     m = config.load_matrix()
     active = config.cells(m)
-    assert len(active) == 12                                    # 6 active models x 2 (design.md 2.1)
-    assert len(config.cells(m, include_placeholder=True)) == 14  # + qwen38 placeholder
+    # 6 active models x 2 (design.md 2.1), + muse_spark c6_p90 (CI 42879019953, the arbor-ci first version, 2026-12-01)
+    assert len(active) == 13
+    assert len(config.cells(m, include_placeholder=True)) == 15  # + qwen38 placeholder
+    assert ("muse_spark", "c6_p90") in active
     assert ("kimik3", "c32_tput") in active and ("qwen38", "c1_p90") not in active
 
 

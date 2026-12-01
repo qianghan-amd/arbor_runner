@@ -139,3 +139,22 @@ def test_kv_dram_point_takes_the_backend_object(offline):
     assert (env["KV_OFFLOADING"], env["KV_OFFLOAD_BACKEND"], env["KV_OFFLOAD_BACKEND_METADATA"], env["TOTAL_CPU_DRAM_GB"]) \
         == ("dram", "hicache", '{"name":"hicache"}', "1274")
     assert env["DCP_SIZE"] == "1"
+
+
+def test_point_keys_set_even_when_the_template_lacks_them(offline, monkeypatch):
+    # 2026-12-01: an older stored muse_spark template had no TP/EP_SIZE/PRECISION; drafts kept them out, and the bench
+    # would have defaulted to TP=8 EP_SIZE=1 for a TP4 CI point
+    real = ci_baseline.template_record
+
+    def thin_template(model, target, framework=None):
+        t = copy.deepcopy(real(model, target, framework))
+        for k in ("TP", "EP_SIZE", "PRECISION", "SPEC_DECODING", "DP_ATTENTION"):
+            t["host"]["server_env"].pop(k, None)
+        return t
+    monkeypatch.setattr(ci_baseline, "template_record", thin_template)
+    relay = offline("sglang_srtctl")
+    _, rec = draft(relay, "muse_spark", "c1_p90")
+    env = rec["host"]["server_env"]
+    assert env["TP"] == str(rec["host"]["tp"])
+    assert env.get("EP_SIZE") == str(relay.bmk["ep"]) if relay.bmk.get("ep") is not None else True
+    assert env.get("PRECISION") == relay.bmk.get("precision") if relay.bmk.get("precision") else True
