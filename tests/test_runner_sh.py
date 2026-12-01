@@ -268,3 +268,10 @@ def test_weights_mount_is_the_whole_hub():
     p = subprocess.run([BASH, "-c", f'WEIGHTS_PATH={w}; wroot=$WEIGHTS_PATH; {line}; echo "$wroot"'],
                        capture_output=True, text=True, timeout=900, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
     assert p.stdout.strip() == "/shared_nfs/huggingface/hub", p.stdout + p.stderr
+
+
+def test_campaign_after_runs_campaign_then_after():
+    case = re.search(r"^\s*campaign_after\)(.*?);;", RUNNER, re.M | re.S).group(1)
+    assert case.index("run_phase campaign campaign") < case.index("run_phase after measure after")
+    assert "run_phase before" not in case
+    assert '[ "$MODE" = campaign_after ]' in RUNNER   # gets the profiler build like the other campaign modes

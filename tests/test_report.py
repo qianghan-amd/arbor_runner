@@ -118,3 +118,9 @@ def test_campaign_row_flags_what_arbor_did_not_measure(tmp_path):
     assert p.returncode == 0, p.stderr
     assert "campaign, NOT MEASURED" in p.stdout and "root baseline was NOT measured" in p.stdout
     assert "iteration(s) [2, 6] NOT measured" in p.stdout
+
+
+def test_report_campaign_after_rows(tmp_path):
+    # campaign_after: the campaign's exit and the after measurement; the before is a separate baseline run
+    out = report_of(tmp_path, "campaign_after", ["after"])
+    assert "| campaign |" in out and "| after | tput/GPU" in out and "cross-node noise" in out and "incomplete" not in out

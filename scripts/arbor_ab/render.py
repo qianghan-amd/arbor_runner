@@ -15,9 +15,12 @@ P90_OBJECTIVE = "P90 interactivity"                          # arbor/objective.p
 # full: before, campaign, after (the A/B comparison). campaign_smoke: campaign with a short budget (same steps).
 # smoke: one short measurement, no campaign. baseline: fetch, prepare, before (make_baseline.py).
 # bench: the AgentX bench alone at the request's concurrencies, one server for all (request `bench:`).
-MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench")
+# campaign_after: the campaign, then the after measurement (GSM8K on the kept tree when the request asks) in the same
+# job: the kept tree lives in the job's container; the before is a separate baseline run, maybe on another node
+# (Muse Spark v1, 2026-12-01: cross-node noise applies to that comparison).
+MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after")
 BENCH_DEFAULT_DURATION_S = 600
-CAMPAIGN_MODES = ("campaign", "full", "campaign_smoke")
+CAMPAIGN_MODES = ("campaign", "full", "campaign_smoke", "campaign_after")
 
 
 class NotRunnable(ValueError):
@@ -189,4 +192,6 @@ def job_minutes(mode, minutes, record, bench=None):
         return 60 + 30 + minutes + 30
     if mode == "baseline":
         return 60 + 30 + meas + 30
+    if mode == "campaign_after":
+        return 60 + 30 + minutes + meas + 60
     return 60 + 30 + 2 * meas + minutes + 60

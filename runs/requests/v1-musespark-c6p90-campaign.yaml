@@ -1,0 +1,19 @@
+# Muse Spark v1 (Qiang 12-01): campaign 240 min, then the AFTER with GSM8K on the kept tree, in one job; the BEFORE is v1-musespark-c6p90-before (another job, maybe another node).
+# run_from_ci.py: InferenceX CI run 42879019953 (Run Sweep - [AMD][AgentX] Rerun Muse Spark MI355X SGLang with stream interval 50 at TP8 c6)
+# launch: v1-musespark-c6p90-before.record.json (from runs/drafts/muse_spark__c6_p90__ci42879019953/draft.json; review.md there says where each field came from). Rerun: python scripts/submit_ab_test.py --request <this file>
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: campaign_after
+ci_run: '42879019953'
+targets:
+- model: muse_spark
+  target: c6_p90
+  record: runs/requests/v1-musespark-c6p90-before.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+exclude_nodes:
+- crsuse2-m2m-v3-199
+- crsuse2-m2m-v3-204
+- crsuse2-m2m-v3-036
+- crsuse2-m2m-v3-128
+- crsuse2-m2m-v3-207
+campaign_minutes: 240   # as J2 (Qiang 12-01)
+gsm8k: true   # GSM8K on the kept tree (real acceptance)

@@ -85,6 +85,20 @@ def main():
                 g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines())
                 rows.append((model, target, "bench GSM8K", str(g)))
             continue
+        if rc.get("mode") == "campaign_after":   # campaign + after in one job; the before is another (baseline) run
+            ex = read_json(d / "campaign_exit.json") or {}
+            warn = campaign_warnings(d, ex)
+            rows.append((model, target, "campaign" + (", NOT MEASURED" if warn else ""),
+                         f"baseline {src_txt}; Arbor exit {ex.get('reason')}, iterations {ex.get('iteration')}, "
+                         f"kept {ex.get('keeps')}" + "".join(f"; {w}" for w in warn)))
+            m, ph = read_phase(d / "after")
+            g = (m or {}).get("gsm8k", {}).get("accuracy") if m else None
+            rows.append((model, target, "after", "no result (see logs/runner.log)" if m is None else
+                         f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} P90 "
+                         f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; "
+                         + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
+                         + "; the before is a separate baseline run (another node: cross-node noise)"))
+            continue
         if rc.get("mode") in ("campaign", "campaign_smoke"):   # no before/after by design: the campaign's own result
             ex = read_json(d / "campaign_exit.json") or {}
             warn = campaign_warnings(d, ex)

@@ -125,3 +125,11 @@ def test_bench_mode_env_and_wall_time():
     with pytest.raises(ValueError, match="positive"):
         render.bench_concurrencies(r, {"concurrencies": [0]})
     assert "bench" in render.MODES and "bench" not in render.CAMPAIGN_MODES
+
+
+def test_campaign_after_mode():
+    # Muse Spark v1 (2026-12-01): before as its own baseline run; campaign + after (GSM8K on the kept tree) in one job
+    r = baseline.load_latest("dsv41flash", "c1_p90")
+    assert "campaign_after" in render.MODES and "campaign_after" in render.CAMPAIGN_MODES
+    meas = 75 + 75   # vllm
+    assert render.job_minutes("campaign_after", 240, r) == 60 + 30 + 240 + meas + 60
