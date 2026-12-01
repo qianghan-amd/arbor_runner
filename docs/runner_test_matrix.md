@@ -104,6 +104,9 @@ Arbor). Attempts 1-3 ended on node faults (v3-195 containerd, v3-188 /tmp full -
 a node with unfinished cgroup cleanup, and a preemption. A cluster-side keeper (backends/slurm_watch.sh in hold 346215's
 node3) resubmitted each time; the full A/B (J2) was stopped after 4 preemptions in 'before' (burst cannot hold ~11.5 h).
 
+J2 before-only (2026-12-01 20:56Z, request runs/requests/j2before-dsv41-45587499093.yaml, mode baseline, burst job
+375894): **cancelled by the user** at ~21:05Z while still pending (never ran); the first version moves to Muse Spark.
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 
