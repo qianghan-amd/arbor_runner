@@ -124,3 +124,9 @@ def test_report_campaign_after_rows(tmp_path):
     # campaign_after: the campaign's exit and the after measurement; the before is a separate baseline run
     out = report_of(tmp_path, "campaign_after", ["after"])
     assert "| campaign |" in out and "| after | tput/GPU" in out and "cross-node noise" in out and "incomplete" not in out
+
+
+def test_report_after_mode_row(tmp_path):
+    # mode after: the kept tree of another run measured on any node
+    out = report_of(tmp_path, "after", ["after"])
+    assert "| after (kept tree) | tput/GPU" in out and "cross-node noise" in out

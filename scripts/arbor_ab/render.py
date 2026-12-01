@@ -18,7 +18,9 @@ P90_OBJECTIVE = "P90 interactivity"                          # arbor/objective.p
 # campaign_after: the campaign, then the after measurement (GSM8K on the kept tree when the request asks) in the same
 # job: the kept tree lives in the job's container; the before is a separate baseline run, maybe on another node
 # (Muse Spark v1, 2026-12-01: cross-node noise applies to that comparison).
-MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after")
+# after: the after of a campaign that ran elsewhere, on any node: its saved kept tree (target `kept_tree`, a folder of
+# branch kept-trees) applied to the image's framework tree in prepare (runner.sh apply_kept); cross-node noise applies.
+MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after", "after")
 BENCH_DEFAULT_DURATION_S = 600
 CAMPAIGN_MODES = ("campaign", "full", "campaign_smoke", "campaign_after")
 
@@ -190,7 +192,7 @@ def job_minutes(mode, minutes, record, bench=None):
         return 60 + 30 + 40 * starts + sum(dur // 60 + 10 for _ in concs) + 75 + 30
     if mode in ("campaign", "campaign_smoke"):
         return 60 + 30 + minutes + 30
-    if mode == "baseline":
+    if mode in ("baseline", "after"):
         return 60 + 30 + meas + 30
     if mode == "campaign_after":
         return 60 + 30 + minutes + meas + 60

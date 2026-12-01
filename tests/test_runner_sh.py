@@ -275,3 +275,28 @@ def test_campaign_after_runs_campaign_then_after():
     assert case.index("run_phase campaign campaign") < case.index("run_phase after measure after")
     assert "run_phase before" not in case
     assert '[ "$MODE" = campaign_after ]' in RUNNER   # gets the profiler build like the other campaign modes
+
+
+def test_apply_kept_applies_the_saved_tree_and_the_kept_launch(tmp_path):
+    # mode after (2026-12-01): the kept tree saved by export_kept_tree.py, applied to the image's framework tree
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "mod.py").write_bytes(b"A = 1\n")
+    for a in (["init", "-q"], ["-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"],
+              ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base"]):
+        subprocess.run(["git", "-C", str(ws), *a], check=True)
+    patch = ("diff --git a/mod.py b/mod.py\n--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-A = 1\n+A = 2\n")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    p, cell, log = run(tmp_path, stubs + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+                       f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
+                       "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
+                       "apply_kept; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr
+    assert (ws / "mod.py").read_text() == "A = 2\n" and '"--x"' in (ws / "arbor" / "config.json").read_text()
+    assert "kept tree applied" in p.stdout and "kept: launch from kept_arbor_config.json" in log
+    # a patch from another base refuses before touching anything
+    (cell / "kept" / "tree.patch").write_text(patch.replace("-A = 1", "-A = 9"))
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept") + "\napply_kept; echo rc=$?\n")
+    assert "rc=1" in p2.stdout and "does not apply" in log2 and (ws / "mod.py").read_text() == "A = 2\n"

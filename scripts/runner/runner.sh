@@ -315,6 +315,7 @@ PY
           && git add -A 2>/dev/null && git commit -q -m 'baseline: framework as shipped in $IMAGE_TAG'; }; } \
           && echo \"framework tree $(basename "$WORKSPACE_ROOT") at \$(git rev-parse --short HEAD), dirty: \$(git status --porcelain --untracked-files=no | wc -l)\"" \
         | sed 's/^/[runner] /' || return 1
+    [ -f "$CELL_DIR/kept/tree.patch" ] && { apply_kept || return 1; }
 
     local aienv
     if [ "$INFX_LAYOUT" = lib ]; then
@@ -395,6 +396,22 @@ stop_server() {   # returns non-zero if the GPUs are not free afterwards: the ne
     log "$TAG: GPU processes: $(rocm-smi --showpids 2>/dev/null | grep -E '^[0-9]+' | tr -s ' ' | head -8 | tr '\n' ';')"
     log "$TAG: left in the container: $(docker top "$CONTAINER" -eo pid,etime,args 2>/dev/null | tail -n +2 | cut -c1-120 | head -8 | tr '\n' ';')"
     return 1
+}
+
+# A saved kept tree (scripts/export_kept_tree.py, branch kept-trees), staged in $CELL_DIR/kept by submit_ab_test.py:
+# its tree.patch is Arbor's cumulative diff from the campaign's root commit, i.e. from the framework tree as the
+# image ships it, which prepare has just committed. Applied on top, plus the kept launch where serve_cmd.py looks for
+# it (<workspace>/arbor/config.json, as a campaign leaves it), the 'after' measures the kept tree on any node.
+apply_kept() {
+    local k=/workspace/exp/kept
+    in_c "cd '$WORKSPACE_ROOT' && git apply --check '$k/tree.patch'" \
+        || { log "kept: tree.patch does not apply to the image's framework tree (not the campaign's base)"; return 1; }
+    in_c "cd '$WORKSPACE_ROOT' && git apply '$k/tree.patch' && mkdir -p arbor && cp '$k/kept_arbor_config.json' arbor/config.json \
+          && git add -A && git commit -q -m 'kept tree (scripts/export_kept_tree.py)' \
+          && echo \"kept tree applied: \$(git diff --stat HEAD~1 HEAD | tail -1); framework tree at \$(git rev-parse --short HEAD)\"" \
+        | sed 's/^/[runner] /'
+    [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: applying tree.patch failed"; return 1; }
+    log "kept: launch from kept_arbor_config.json (sha256 $(sha256sum "$CELL_DIR/kept/kept_arbor_config.json" | cut -c1-12))"
 }
 
 # A measured phase is serve_up (launch, health, bench env), one agentx_bench per concurrency, gsm8k_eval, stop_server
@@ -666,6 +683,8 @@ case "$MODE" in
            run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
     bench) run_phase fetch fetch; run_phase prepare prepare; run_phase bench bench_sweep ;;
     baseline) run_phase fetch fetch; run_phase prepare prepare; run_phase before measure before "$DUR_FULL" "$NQ_FULL" ;;
+    # the after of a campaign that ran elsewhere: its saved kept tree applied in prepare (apply_kept)
+    after) run_phase fetch fetch; run_phase prepare prepare; run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
     *) die "unknown MODE '$MODE'" ;;
 esac
 echo done > "$CELL_DIR/state"; PHASE=end; log "cell $CELL: all phases done"

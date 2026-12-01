@@ -103,6 +103,32 @@ def load_record_file(t):
     return r, why
 
 
+KEPT_FILES = ("tree.patch", "kept_arbor_config.json", "outside.json", "run.json", "keeps.json", "manifest.json")
+
+
+def kept_tree_problems(kept, record, mode):
+    """Why a target's kept_tree (a folder of branch kept-trees, scripts/export_kept_tree.py) cannot be measured."""
+    if mode != "after":
+        return [f"kept_tree is for mode after, not {mode}"]
+    if not kept:
+        return ["mode after needs the target's kept_tree (a kept-tree/<run>/<cell> folder of branch kept-trees)"]
+    d = Path(kept)
+    miss = [f for f in ("tree.patch", "kept_arbor_config.json", "run.json") if not (d / f).is_file()]
+    if miss:
+        return [f"kept_tree {d}: missing {miss}"]
+    run = json.loads((d / "run.json").read_text(encoding="utf-8"))
+    why = []
+    digest = (record.get("fingerprint") or {}).get("image_digest")
+    if run.get("image_digest") and digest and run["image_digest"] != digest:
+        why.append(f"kept_tree {d}: its campaign ran image {run['image_digest'][:19]}, this record serves {digest[:19]}: "
+                   "the patch applies to the campaign's image")
+    keeps = json.loads((d / "keeps.json").read_text(encoding="utf-8")) if (d / "keeps.json").is_file() else {}
+    if ((keeps.get("kept") or {}).get("trees")):
+        why.append(f"kept_tree {d}: KEEPs in other editable trees {sorted(keeps['kept']['trees'])} (only the served "
+                   "tree's tree.patch is applied so far)")
+    return why
+
+
 def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False, now=None, records=None, stage_only=False):
     """Render runs/<run_id>/ and (unless dry_run) start one job per cell through `backend`. Returns run_config."""
     mode = req.get("mode", "campaign")   # default: campaign only (user decision 2026-11-20)
@@ -145,6 +171,8 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         why = why or (["no baseline record"] if r is None else render.check_runnable(r))
         if t.get("weights_path") and not str(t["weights_path"]).startswith("/"):
             why.append(f"weights_path {t['weights_path']!r} must be an absolute path on the node")
+        if r is not None and (t.get("kept_tree") or mode == "after"):
+            why += kept_tree_problems(t.get("kept_tree"), r, mode)
         if why:
             refusals.append(f"{t['model']}/{t['target']}: " + "; ".join(why))
         records.append(r)
@@ -177,6 +205,12 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                               arbor_launcher=not req.get("arbor_standalone"), objective=req.get("objective"),
                               bench=bench, max_attempts=max_attempts)
         write(cdir / "cell.env", render.env_file(env))
+        if t.get("kept_tree"):   # staged with the cell: runner.sh apply_kept (prepare) applies it in the container
+            (cdir / "kept").mkdir()
+            for f in KEPT_FILES:
+                src = Path(t["kept_tree"]) / f
+                if src.exists():
+                    shutil.copyfile(src, cdir / "kept" / f)
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,

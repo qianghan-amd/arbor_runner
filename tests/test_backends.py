@@ -328,3 +328,30 @@ def test_cancel_script_marks_the_state(tmp_path):
                            env={**os.environ, "MSYS_NO_PATHCONV": "1"})
         assert "killed" in p.stdout, p.stdout + p.stderr
         assert (cell / "state").read_text().strip() == end
+
+
+def test_after_mode_stages_the_kept_tree_and_checks_it(tmp_path):
+    import pytest
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    (tmp_path / "cluster").mkdir()
+    from arbor_ab import baseline as bl
+    rec = bl.load_latest("dsv41flash", "c1_p90")
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "tree.patch").write_text("diff --git a/x b/x\n")
+    (kept / "kept_arbor_config.json").write_text("{}")
+    (kept / "run.json").write_text(json.dumps({"image_digest": rec["fingerprint"]["image_digest"]}))
+    req = {"commit": sha, "mode": "after", "targets": [{"model": "dsv41flash", "target": "c1_p90", "kept_tree": str(kept)}]}
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    try:
+        staged = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "kept"
+        assert (staged / "tree.patch").exists() and (staged / "kept_arbor_config.json").exists()
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+    (kept / "run.json").write_text(json.dumps({"image_digest": "sha256:" + "f" * 64}))
+    with pytest.raises(SystemExit, match="the patch applies to the campaign's image"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    with pytest.raises(SystemExit, match="mode after needs the target's kept_tree"):
+        submit_ab_test.submit({**req, "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}, "fake-test.yaml", fake,
+                              tmp_path / "arbor", dry_run=True)

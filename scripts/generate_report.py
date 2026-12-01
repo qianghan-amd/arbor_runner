@@ -85,6 +85,17 @@ def main():
                 g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines())
                 rows.append((model, target, "bench GSM8K", str(g)))
             continue
+        if rc.get("mode") == "after":   # a saved kept tree measured on any node (runner.sh apply_kept)
+            m, ph = read_phase(d / "after")
+            kept = read_json(d / "kept" / "run.json") or {}
+            g = (m or {}).get("gsm8k", {}).get("accuracy") if m else None
+            rows.append((model, target, "after (kept tree)", "no result (see logs/runner.log)" if m is None else
+                         f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} P90 "
+                         f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; "
+                         + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
+                         + f"; kept tree of run {kept.get('run_id')} (campaign on {', '.join(kept.get('nodes') or []) or '?'}"
+                         "; cross-node noise vs its before)"))
+            continue
         if rc.get("mode") == "campaign_after":   # campaign + after in one job; the before is another (baseline) run
             ex = read_json(d / "campaign_exit.json") or {}
             warn = campaign_warnings(d, ex)
