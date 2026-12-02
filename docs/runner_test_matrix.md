@@ -107,6 +107,11 @@ node3) resubmitted each time; the full A/B (J2) was stopped after 4 preemptions 
 J2 before-only (2026-12-01 20:56Z, request runs/requests/j2before-dsv41-45587499093.yaml, mode baseline, burst job
 375894): **cancelled by the user** at ~21:05Z while still pending (never ran); the first version moves to Muse Spark.
 
+**Muse Spark 24 h baseline, c16_tput** (Qiang 12-01; hold 374644 node1 v3-036, run 20261201-074122_619dd4ce_abbase-musespark-c16,
+Arbor 619dd4ce, full mode, campaign 1440 min): Arbor exit deadline, 24 iterations, **6 KEEPs**; before -> after on the same node:
+total tput 46361.00 -> 56013.80 tok/s (**+20.82 %**), tput/GPU 11590.25 -> 14003.45, e2e_norm P50 38.68 -> 51.54 (+33.3 %); after
+vs ceiling -8.5 %; GSM8K skipped. Kept tree: branch kept-trees, kept-tree/20261201-074122_619dd4ce_abbase-musespark-c16/.
+
 **Muse Spark v1 (CI 42879019953 c6_p90) BEFORE** (2026-12-01/02, request runs/requests/v1-musespark-c6p90-before.yaml, mode
 baseline, Arbor 619dd4ce, record muse_spark__c6_p90__4caa8fbd6a_8bf3039b = the CI's own c6 TP8 EP8 recipe): burst job 375928 on
 v3-140, image `muse-spark-open-mi355-1106@sha256:d231181d...`, before 22:56-00:20Z: AgentX ok, total tput/GPU 5035.96,
