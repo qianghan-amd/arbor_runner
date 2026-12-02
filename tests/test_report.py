@@ -130,3 +130,9 @@ def test_report_after_mode_row(tmp_path):
     # mode after: the kept tree of another run measured on any node
     out = report_of(tmp_path, "after", ["after"])
     assert "| after (kept tree) | tput/GPU" in out and "cross-node noise" in out
+
+
+def test_report_baseline_row(tmp_path):
+    # mode baseline (before only): Muse Spark v1 read "incomplete | missing ['after']" (2026-12-02)
+    out = report_of(tmp_path, "baseline", ["before"])
+    assert "| before only | tput/GPU" in out and "incomplete" not in out

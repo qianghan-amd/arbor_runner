@@ -85,6 +85,15 @@ def main():
                 g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines())
                 rows.append((model, target, "bench GSM8K", str(g)))
             continue
+        if rc.get("mode") == "baseline":   # before only (Muse Spark v1, 2026-12-01: it read "incomplete | missing after")
+            m, ph = read_phase(d / "before")
+            g = (m or {}).get("gsm8k", {}).get("accuracy") if m else None
+            rows.append((model, target, "before only", "no result (see logs/runner.log)" if m is None else
+                         f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} P90 "
+                         f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; launch {src_txt}, "
+                         f"{(ph or {}).get('duration_s')} s; " + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
+                         + "; the after is a separate run"))
+            continue
         if rc.get("mode") == "after":   # a saved kept tree measured on any node (runner.sh apply_kept)
             m, ph = read_phase(d / "after")
             kept = read_json(d / "kept" / "run.json") or {}
