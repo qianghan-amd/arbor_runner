@@ -69,8 +69,34 @@ def test_caps_drop_big_files_and_keep_the_patch_first(monkeypatch):
     assert "history.bundle" not in files and "history.bundle" in man["notes"]["dropped"] and "tree.patch" in files
 
 
-def test_append_only(tmp_path):
-    ekt.write(tmp_path, "r1", "c", {"a.txt": b"1"})
+def test_append_only_and_complete(tmp_path):
+    ekt.write(tmp_path, "r1", "c", {"a.txt": b"1", "manifest.json": b'{"files": {"a.txt": {}}}'})
     with pytest.raises(SystemExit, match="append-only"):
         ekt.write(tmp_path, "r1", "c", {"a.txt": b"2"})
-    assert (tmp_path / "kept-tree" / "r1" / "c" / "a.txt").read_bytes() == b"1"
+    # --complete (Muse Spark c16, 2026-12-02: its first export lacked tree.patch): adds what is missing, rewrites nothing
+    man = json.dumps({"files": {"a.txt": {"sha256": "x"}, "tree.patch.gz": {"sha256": "y"}}}).encode()
+    d, written = ekt.write(tmp_path, "r1", "c", {"a.txt": b"2", "tree.patch.gz": b"P", "manifest.json": man}, complete=True)
+    assert written == ["manifest.2.json", "tree.patch.gz"] and (d / "a.txt").read_bytes() == b"1"
+    assert list(json.loads((d / "manifest.2.json").read_text())["files"]) == ["tree.patch.gz"]
+    assert ekt.write(tmp_path, "r1", "c", {"a.txt": b"3", "manifest.json": man}, complete=True)[1] == []
+
+
+def test_big_patch_is_kept_compressed_and_gzip_transport(monkeypatch):
+    # Muse Spark c16 (2026-12-02): a 2.6 MB tree.patch was dropped by the raw cap before the filter
+    import gzip
+    monkeypatch.setattr(ekt, "GZ_OVER", 200)
+    big = "diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -1 +1 @@\n-a\n" + "+x = 1\n" * 200
+    g = got(patch=big)
+    g["files"]["tree/tree.patch"] = base64.b64encode(gzip.compress(big.encode())).decode()
+    g["gz"] = ["tree/tree.patch"]                                   # as the login-node program sends a big file
+    files = ekt.build(None, "c", g, RC)
+    assert "tree.patch" not in files and gzip.decompress(files["tree.patch.gz"]).decode() == big
+    assert json.loads(files["manifest.json"])["notes"]["compressed"] == ["tree.patch.gz"]
+
+
+def test_scrub_leaves_code_alone():
+    # Muse Spark c16 (2026-12-02): two code lines were taken for credentials and the patch no longer applied
+    code = "+    token = _bucket_token_for(bucket)\n+        req_to_token = self.req_to_token_pool.req_to_token\n"
+    assert ekt.scrub(code) == (code, 0)
+    t, n = ekt.scrub('api_key = "abcdefghijklmnopqrstuvwx"')
+    assert n == 1 and "abcdefghij" not in t

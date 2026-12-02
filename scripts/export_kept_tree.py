@@ -34,23 +34,32 @@ BRANCH = "kept-trees"
 TEAM = "git@github.com:AMD-BRAIN-Internal/arbor-ci.git"
 MAX_FILE = 2 * 1024 * 1024
 MAX_RUN = 20 * 1024 * 1024
+MAX_TRANSFER = 64 * 1024 * 1024    # a patch's size on the wire (gzip), before the filter
+GZ_OVER = 1024 * 1024              # a patch bigger than this is saved as <name>.gz
 PROFILER_OR_BINARY = re.compile(r"\.(rocprofv3|pftrace|perfetto|rpd|db|sqlite3?|csv\.gz|pb|bin|so|o|a|pt|pth|safetensors|"
                                 r"npz|npy|pkl|whl|tar|tgz|gz|zip|png|jpg|pdf)$|(^|/)(rocprof|profiles?|traces?)/", re.I)
 SECRETS = [re.compile(p) for p in (
     r"sk-ant-[A-Za-z0-9_\-]{20,}", r"sk-[A-Za-z0-9]{32,}", r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_[A-Za-z0-9_]{40,}",
     r"AKIA[0-9A-Z]{16}", r"hf_[A-Za-z0-9]{30,}", r"xox[baprs]-[A-Za-z0-9\-]{10,}",
-    r"(?i)((?:api[_-]?key|subscription[_-]?key|token|secret|password|passwd|authorization)\"?\s*[:=]\s*\"?)"
-    r"(?!dummy|<REDACTED>)[A-Za-z0-9+/_\-.]{16,}")]
+    # key = "value": quoted values only. Unquoted, it took code for a credential and broke Muse Spark c16's patch
+    # (`token = _bucket_token(bucket)`, `req_to_token = self.req_to_token_pool...`, 2026-12-02)
+    r"(?i)((?:api[_-]?key|subscription[_-]?key|token|secret|password|passwd|authorization)[\"']?\s*[:=]\s*[\"'])"
+    r"(?!dummy|<REDACTED>)[A-Za-z0-9+/_\-.]{16,}(?=[\"'])")]
 
 # runs on the login node: reads the cell's latest Arbor checkpoint and result files; prints one JSON document
 COLLECT = r'''
-import base64, glob, json, os, re, zlib
-d = PAYLOAD["cell_dir"]; S = f"{d}/sessions/full"; cap = PAYLOAD["max_file"]
-out = {"files": {}, "sizes": {}, "skipped": {}, "errors": []}
+import base64, glob, gzip, json, os, re, zlib
+d = PAYLOAD["cell_dir"]; S = f"{d}/sessions/full"; cap = PAYLOAD["max_file"]; wire = PAYLOAD["max_transfer"]
+out = {"files": {}, "gz": [], "sizes": {}, "skipped": {}, "errors": []}
 def put(name, data):
+    # patches are filtered and capped at home (a raw cap here dropped Muse Spark c16's 2.6 MB tree.patch, 2026-12-02);
+    # the rest is capped here; big files travel gzip-compressed
     out["sizes"][name] = len(data)
-    if len(data) > cap:
-        out["skipped"][name] = f"{len(data)} bytes > {cap}"
+    limit = wire if name.endswith(".patch") else cap
+    if len(data) > limit:
+        out["skipped"][name] = f"{len(data)} bytes > {limit}"
+    elif len(data) > 256 * 1024:
+        out["files"][name] = base64.b64encode(gzip.compress(data)).decode(); out["gz"].append(name)
     else:
         out["files"][name] = base64.b64encode(data).decode()
 def read(p):
@@ -117,7 +126,9 @@ def filter_patch(patch):
 def build(run_dir, cell, got, rc):
     """The files of kept-tree/<run>/<cell>/ (name -> bytes) and the manifest's notes."""
     files, notes = {}, {"dropped": dict(got.get("skipped") or {}), "redacted": {}, "patch_sections_dropped": []}
+    import gzip
     raw = {k: base64.b64decode(v) for k, v in (got.get("files") or {}).items()}
+    raw = {k: gzip.decompress(v) if k in (got.get("gz") or []) else v for k, v in raw.items()}
 
     def text(name, data):
         t, n = scrub(data.decode("utf-8", errors="replace"))
@@ -167,8 +178,12 @@ def build(run_dir, cell, got, rc):
     if got.get("errors"):
         notes["collect_errors"] = got["errors"]
     files["README.md"] = readme(run, cp, notes, "history.bundle" in files).encode()
+    for name in ("tree.patch", "scratch.patch"):   # a big text patch is kept, compressed (git apply <(gunzip -c ...))
+        if name in files and len(files[name]) > GZ_OVER:
+            files[name + ".gz"] = gzip.compress(files.pop(name), mtime=0)
+            notes.setdefault("compressed", []).append(name + ".gz")
     total, out = 0, {}
-    for name in sorted(files, key=lambda n: (n != "tree.patch", n)):   # tree.patch first: the one that matters most
+    for name in sorted(files, key=lambda n: (not n.startswith("tree.patch"), n)):   # tree.patch first: it matters most
         data = files[name]
         if len(data) > MAX_FILE:
             notes["dropped"][name] = f"{len(data)} bytes > {MAX_FILE}"
@@ -195,8 +210,8 @@ Arbor bars: baseline {bars.get('baseline')}, best {bars.get('best_metric')} ({ba
 ## Rebuild the kept tree
 1. Start the image above (by digest). Its served tree is Arbor's workspace; the campaign's root commit is
    `{run.get('base_commit')}` (root tree `{run.get('root_tree')}`): the image's tree as Arbor first committed it.
-2. In that tree: `git apply tree.patch` (the cumulative diff root -> kept; profiler output and binaries are not in it,
-   see manifest.json `notes`).{'''
+2. In that tree: `git apply tree.patch` (or `gunzip -k tree.patch.gz` first; the cumulative diff root -> kept; profiler
+   output and binaries are not in it, see manifest.json `notes`).{'''
    Or take the exact commits: `git fetch <path>/history.bundle` and check out `''' + str(run.get('kept_head')) + '`.' if has_bundle else ''}
 3. Serve with kept_arbor_config.json (its `server_flags` and `server_env`): the kept launch.
 4. outside.json lists edits outside the served tree (other editable packages); apply them as it says.
@@ -207,7 +222,8 @@ manifest.json: every file's sha256; dropped files and patch sections; credential
 
 
 def collect(backend, cell_dir):
-    return remote.run_python(backend.host, COLLECT, {"cell_dir": cell_dir, "max_file": MAX_FILE}, timeout=600)
+    return remote.run_python(backend.host, COLLECT, {"cell_dir": cell_dir, "max_file": MAX_FILE, "max_transfer": MAX_TRANSFER},
+                             timeout=900)
 
 
 def git(wt, *args, check=True):
@@ -231,14 +247,29 @@ def ensure_worktree(wt):
         git(wt, "commit", "-q", "-m", "kept-trees: start the branch\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
 
 
-def write(wt, run_id, cell, files):
+def write(wt, run_id, cell, files, complete=False):
+    """Append-only: a new folder; or, with complete, only the files the folder lacks plus manifest.<n>.json."""
     d = wt / "kept-tree" / run_id / cell
-    if d.exists():
-        raise SystemExit(f"{d} exists: the branch is append-only (a run folder is never rewritten)")
-    d.mkdir(parents=True)
-    for name, data in files.items():
+    if d.exists() and not complete:
+        raise SystemExit(f"{d} exists: the branch is append-only (a run folder is never rewritten; --complete adds missing files)")
+    if not d.exists():
+        d.mkdir(parents=True)
+        for name, data in files.items():
+            (d / name).write_bytes(data)
+        return d, sorted(files)
+    new = {n: b for n, b in files.items() if n != "manifest.json" and not (d / n).exists()}
+    if not new:
+        return d, []
+    n = 2
+    while (d / f"manifest.{n}.json").exists():
+        n += 1
+    man = json.loads(files["manifest.json"])
+    man["files"] = {k: v for k, v in man["files"].items() if k in new}
+    man["completes"] = "manifest.json"
+    new[f"manifest.{n}.json"] = (json.dumps(man, indent=2) + "\n").encode()
+    for name, data in new.items():
         (d / name).write_bytes(data)
-    return d
+    return d, sorted(new)
 
 
 def push(wt, tries=4):
@@ -260,6 +291,7 @@ def main():
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--worktree", type=Path, default=REPO_ROOT.parent / "arbor-ci-kept-trees")
     ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--complete", action="store_true", help="add the files an exported folder lacks (never rewrites one)")
     args = ap.parse_args()
     rc = json.loads((args.run_dir / "run_config.json").read_text(encoding="utf-8"))
     backend = backends.for_site(config.load_local(), rc.get("site_name"))
@@ -271,8 +303,10 @@ def main():
             print(f"{c['cell']}: no Arbor checkpoint ({got.get('errors')}): nothing to export")
             continue
         files = build(args.run_dir, c["cell"], got, rc)
-        d = write(args.worktree, rc["run_id"], c["cell"], files)
-        done.append((c["cell"], d, json.loads(files["manifest.json"])))
+        d, written = write(args.worktree, rc["run_id"], c["cell"], files, complete=args.complete)
+        if written:
+            done.append((c["cell"], d, json.loads(files["manifest.json"])))
+            print(f"{c['cell']}: wrote {written}")
     if not done:
         return 1
     git(args.worktree, "add", "kept-tree")
