@@ -367,7 +367,9 @@ def test_after_mode_stages_the_kept_tree_and_checks_it(tmp_path):
         submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
     import hashlib
     (kept / "manifest.json").write_text(json.dumps({"files": {"tree.patch.gz": {"sha256": hashlib.sha256(gz).hexdigest()}}}))
-    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    import datetime as dt
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True,
+                               now=dt.datetime(2026, 12, 2, 21, 0, 1))   # not the first staging's run id (same second)
     try:
         staged = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "kept"
         assert (staged / "tree.patch").read_bytes() == b"diff --git a/y b/y\n"

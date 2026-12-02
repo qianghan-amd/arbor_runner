@@ -302,6 +302,42 @@ def test_apply_kept_applies_the_saved_tree_and_the_kept_launch(tmp_path):
     assert "rc=1" in p2.stdout and "does not apply" in log2 and (ws / "mod.py").read_text() == "A = 2\n"
 
 
+def test_apply_kept_starts_from_the_campaigns_root_commit(tmp_path):
+    # Muse Spark c16 (2026-12-02): Arbor's root (9578cb1) was older than the image's tree (c722c0a + 3 edited files), so
+    # the patch did not apply to the image's tree; it applies to the root's tree, which run.json base_commit names
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = ["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run(g[:3] + ["init", "-q"], check=True)
+    (ws / "mod.py").write_bytes(b"A = 1\n")
+    subprocess.run(g + ["add", "-A"], check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "root"], check=True)
+    root = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    (ws / "mod.py").write_bytes(b"A = 5\n")
+    (ws / "img.py").write_bytes(b"I = 1\n")
+    subprocess.run(g + ["add", "-A"], check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "image"], check=True)
+    (ws / "gen.hip").write_bytes(b"old\n")   # untracked, written by the image's build; the patch creates it
+    patch = ("diff --git a/mod.py b/mod.py\n--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-A = 1\n+A = 2\n"
+             "diff --git a/gen.hip b/gen.hip\nnew file mode 100644\n--- /dev/null\n+++ b/gen.hip\n@@ -0,0 +1 @@\n+new\n")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    body = (stubs + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+            f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
+            "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
+            f"echo '{{\"run_id\": \"r\", \"base_commit\": \"{root}\"}}' > $CELL_DIR/kept/run.json\n"
+            "apply_kept; echo rc=$?\n")
+    p, _, log = run(tmp_path, body)
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert (ws / "mod.py").read_text() == "A = 2\n" and not (ws / "img.py").exists()   # the root's tree + the patch
+    assert (ws / "gen.hip").read_text() == "new\n" and "1 untracked file(s) the patch creates were removed" in p.stdout
+    # a root the image's repo lacks refuses before touching anything
+    subprocess.run(g + ["reset", "-q", "--hard", "HEAD~1"], check=True)   # back to the image's commit
+    p2, _, log2 = run(tmp_path, body.replace(root, "f" * 40))
+    assert "rc=1" in p2.stdout and "not in the image's framework repo" in log2 and (ws / "mod.py").read_text() == "A = 5\n"
+
+
 def test_runner_refuses_gsm8k_on_infx_layout_only_for_infx_lm_eval():
     line = re.search(r'^\s*if \[ "\$INFX_LAYOUT" = infx \] && .*$', RUNNER, re.M).group(0)
     assert '"${GSM8K_TOOL:-}" = infx_lm_eval' in line

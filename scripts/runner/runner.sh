@@ -400,13 +400,26 @@ stop_server() {   # returns non-zero if the GPUs are not free afterwards: the ne
 }
 
 # A saved kept tree (scripts/export_kept_tree.py, branch kept-trees), staged in $CELL_DIR/kept by submit_ab_test.py:
-# its tree.patch is Arbor's cumulative diff from the campaign's root commit, i.e. from the framework tree as the
-# image ships it, which prepare has just committed. Applied on top, plus the kept launch where serve_cmd.py looks for
-# it (<workspace>/arbor/config.json, as a campaign leaves it), the 'after' measures the kept tree on any node.
+# its tree.patch is Arbor's cumulative diff from the campaign's root commit (run.json base_commit). That root is not
+# always the framework tree as the image ships it: Muse Spark's image is at c722c0a plus 3 edited files, Arbor's root
+# is the older 9578cb1 (2026-12-02: the patch did not apply to the image's tree). So the files go to the root's tree
+# first (git read-tree: index and files, HEAD stays on prepare's commit), then the patch, plus the kept launch where
+# serve_cmd.py looks for it (<workspace>/arbor/config.json, as a campaign leaves it): the 'after' measures the kept tree.
 apply_kept() {
-    local k=/workspace/exp/kept
+    local k=/workspace/exp/kept base
+    base=$(sed -n 's/.*"base_commit": *"\([0-9a-f]\{7,\}\)".*/\1/p' "$CELL_DIR/kept/run.json" 2>/dev/null | head -1)
+    if [ -n "$base" ]; then
+        in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$base^{commit}' && git read-tree -u --reset '$base'" \
+            || { log "kept: the campaign's root commit $base is not in the image's framework repo"; return 1; }
+    fi
+    # Files the patch creates that the image has untracked (Muse Spark: 15 hipified sources the image's build wrote,
+    # which Arbor's commits picked up): the patch writes them; tracked files are never removed here
+    awk '/^diff --git /{p=$4; sub(/^b\//, "", p)} /^new file mode/{print p}' "$CELL_DIR/kept/tree.patch" > "$CELL_DIR/kept/new_files.txt"
+    in_c "cd '$WORKSPACE_ROOT' && n=0 && while IFS= read -r f; do if [ -e \"\$f\" ] && ! git ls-files --error-unmatch -- \"\$f\" >/dev/null 2>&1; then rm -f -- \"\$f\" && n=\$((n + 1)); fi; done < '$k/new_files.txt' && echo \"kept: \$n untracked file(s) the patch creates were removed first\"" \
+        | sed 's/^/[runner] /'
     in_c "cd '$WORKSPACE_ROOT' && git apply --check '$k/tree.patch'" \
-        || { log "kept: tree.patch does not apply to the image's framework tree (not the campaign's base)"; return 1; }
+        || { in_c "cd '$WORKSPACE_ROOT' && git read-tree -u --reset HEAD"
+             log "kept: tree.patch does not apply to the campaign's root ${base:-(none in run.json)} in the image's framework tree"; return 1; }
     in_c "cd '$WORKSPACE_ROOT' && git apply '$k/tree.patch' && mkdir -p arbor && cp '$k/kept_arbor_config.json' arbor/config.json \
           && git add -A && git commit -q -m 'kept tree (scripts/export_kept_tree.py)' \
           && echo \"kept tree applied: \$(git diff --stat HEAD~1 HEAD | tail -1); framework tree at \$(git rev-parse --short HEAD)\"" \
