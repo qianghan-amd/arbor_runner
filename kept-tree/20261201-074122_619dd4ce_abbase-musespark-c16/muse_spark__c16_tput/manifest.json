@@ -1,0 +1,66 @@
+{
+  "run": {
+    "run_id": "20261201-074122_619dd4ce_abbase-musespark-c16",
+    "cell": "muse_spark__c16_tput",
+    "mode": "full",
+    "arbor_commit": "619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d",
+    "arbor_repo": "AMD-AGI/Arbor",
+    "ci_run": null,
+    "record_epoch": "muse_spark__c16_tput__8a76a78e41_11ba158f",
+    "image": "lmsysorg/sglang-rocm:muse-spark-open",
+    "image_digest": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+    "model": "muse_spark",
+    "target": "c16_tput",
+    "nodes": [
+      "crsuse2-m2m-v3-036"
+    ],
+    "campaign_minutes": 1440,
+    "base_commit": "9578cb1c63bbe3f92aa96467a406947403c24f37",
+    "kept_head": "32d3e6f6960eefc2fe97d5eb68994cecabb1a92e",
+    "root_tree": "9ef4c9755f12fd9dd2952baa3b7898cae28117ee",
+    "exported_at": "2026-12-02T07:56:20Z"
+  },
+  "files": {
+    "README.md": {
+      "sha256": "c5f5fd9bee428e51fab10b4be84dbc8a47981469e8bfd0344142ffae93b73d2f",
+      "bytes": 1284
+    },
+    "checkpoint.json": {
+      "sha256": "c0e919090974d5cdefb23dc1e094bc8b4b76aea6675b68a0dbf13af081f4b234",
+      "bytes": 1397
+    },
+    "keeps.json": {
+      "sha256": "4ff1f96558280240fdef3a30223616d293fca6dd102924a312140f07252e658f",
+      "bytes": 608
+    },
+    "kept_arbor_config.json": {
+      "sha256": "42be09d517969c1a26c19412f0253df24cc39567e8e2eb60f91448351de1d5bb",
+      "bytes": 1477
+    },
+    "outside.json": {
+      "sha256": "3fe16c44703c5af78e26f9558fc5c64810cae8e0738900189d82dba7fcd3064b",
+      "bytes": 546
+    },
+    "results.json": {
+      "sha256": "d959b76b5b80a9665b7dd6d435388a47ddeaafe9ed7804b946cb49014f5ac75f",
+      "bytes": 7539
+    },
+    "run.json": {
+      "sha256": "524e1a29a840b0dd0834e65f05931996da919fe5820be82d3e1d5445879971f9",
+      "bytes": 776
+    }
+  },
+  "notes": {
+    "dropped": {
+      "tree/scratch.patch": "2571538 bytes > 2097152",
+      "tree/tree.patch": "2649430 bytes > 2097152",
+      "history/history.bundle": "9351436 bytes > 2097152"
+    },
+    "redacted": {},
+    "patch_sections_dropped": []
+  },
+  "caps": {
+    "file": 2097152,
+    "run": 20971520
+  }
+}
