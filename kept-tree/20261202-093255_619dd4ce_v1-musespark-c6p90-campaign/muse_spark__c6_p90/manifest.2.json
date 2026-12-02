@@ -1,0 +1,12 @@
+{
+  "completes": "manifest.json",
+  "files": {
+    "NO_KEEPS.md": {
+      "sha256": "f2e04252f0fb1a8728117d704e8d2baf0f3954b88e689c54cbc94a5294041ae6",
+      "bytes": 656
+    }
+  },
+  "notes": {
+    "no_keeps": "keeps 0: kept_arbor_config.json, outside.json, scratch.patch.gz are a not-kept probe state (iteration 4)"
+  }
+}
