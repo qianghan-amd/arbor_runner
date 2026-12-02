@@ -1,0 +1,32 @@
+{
+  "fixes": [
+    "tree.patch.gz",
+    "scratch.patch.gz"
+  ],
+  "why": "the first export's credential scrub replaced two code lines (token = ...(bucket), req_to_token = ...) and the patch no longer applied; scrub fixed (quoted values only)",
+  "previous_sha256": {
+    "tree.patch.gz": "5153b1e3398de6347951397e23e3fa80784c2bad852524e987b62131a875f47b",
+    "scratch.patch.gz": "dbe583cd178d98a23710c8a6add6a4c74b29e1eac522d1a38f18d70b9461774e"
+  },
+  "files": {
+    "tree.patch.gz": {
+      "sha256": "4a83a43251d70e80e3afab24b9f24586f744b861353144698ac4b1b79840c85f",
+      "bytes": 600732
+    },
+    "scratch.patch.gz": {
+      "sha256": "dbe583cd178d98a23710c8a6add6a4c74b29e1eac522d1a38f18d70b9461774e",
+      "bytes": 315332
+    }
+  },
+  "notes": {
+    "dropped": {
+      "history/history.bundle": "9351436 bytes > 2097152"
+    },
+    "redacted": {},
+    "patch_sections_dropped": [],
+    "compressed": [
+      "tree.patch.gz",
+      "scratch.patch.gz"
+    ]
+  }
+}
