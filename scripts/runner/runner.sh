@@ -236,8 +236,9 @@ prepare() {
         done
     fi
     [ -n "$INFX_LAYOUT" ] || { log "InferenceX client has neither benchmarks/benchmark_lib.sh nor infx/bench"; return 1; }
-    if [ "$INFX_LAYOUT" = infx ] && [ "${NQ_FULL:-0}" != 0 ]; then
-        log "GSM8K needs benchmarks/benchmark_lib.sh, which this InferenceX ($INFX_SHA) does not have: run without gsm8k"
+    # only the infx_lm_eval GSM8K sources benchmark_lib.sh; sglang_few_shot runs in the image (Muse Spark v1, 2026-12-02)
+    if [ "$INFX_LAYOUT" = infx ] && [ "${NQ_FULL:-0}" != 0 ] && [ "${GSM8K_TOOL:-}" = infx_lm_eval ]; then
+        log "GSM8K (infx_lm_eval) needs benchmarks/benchmark_lib.sh, which this InferenceX ($INFX_SHA) does not have: run without gsm8k"
         return 1
     fi
     log "InferenceX client $INFX_SHA at $INFX (layout $INFX_LAYOUT${INFX_HOME_C:+, $INFX_HOME_C})"

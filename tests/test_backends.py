@@ -355,3 +355,33 @@ def test_after_mode_stages_the_kept_tree_and_checks_it(tmp_path):
     with pytest.raises(SystemExit, match="mode after needs the target's kept_tree"):
         submit_ab_test.submit({**req, "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}, "fake-test.yaml", fake,
                               tmp_path / "arbor", dry_run=True)
+
+
+def test_gsm8k_needs_benchmark_lib_only_for_infx_lm_eval(tmp_path):
+    # Muse Spark v1 c6 (2026-12-02): a sglang_few_shot cell was refused for an infx-layout client; that GSM8K runs in
+    # the image and never sources benchmark_lib.sh. An infx_lm_eval cell is still refused.
+    import copy
+    import pytest
+    from arbor_ab import baseline as bl
+    sha = _git_repo(tmp_path / "arbor")
+
+    class NoLibBackend(FakeBackend):
+        def ensure_bench_commits(self, shas):
+            self.asked = list(shas)
+            return {s: {"benchmark_lib": False} for s in shas}
+    rec = copy.deepcopy(bl.load_latest("dsv41flash", "c1_p90"))
+    rec_file = tmp_path / "rec.json"
+    for tool, refused in (("sglang_few_shot", False), ("infx_lm_eval", True)):
+        rec["launch"]["gsm8k"]["tool"] = tool
+        rec_file.write_text(json.dumps(rec), encoding="utf-8")
+        be = NoLibBackend(tmp_path / "cluster")
+        (tmp_path / "cluster").mkdir(exist_ok=True)
+        req = {"commit": sha, "mode": "smoke", "gsm8k": True,
+               "targets": [{"model": "dsv41flash", "target": "c1_p90", "record": str(rec_file)}]}
+        if refused:
+            with pytest.raises(SystemExit, match="infx_lm_eval"):
+                submit_ab_test.submit(req, "fake-test.yaml", be, tmp_path / "arbor", stage_only=True)
+        else:
+            rc = submit_ab_test.submit(req, "fake-test.yaml", be, tmp_path / "arbor", stage_only=True)
+            shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+            assert getattr(be, "asked", []) == []     # not even asked: this tool does not need it

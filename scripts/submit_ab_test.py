@@ -181,12 +181,15 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
     if not skip_gsm8k and not dry_run:
         # the runner's GSM8K needs benchmarks/benchmark_lib.sh; the newer infx layout lacks it (meta64 153110,
         # 2026-11-26: refused in prepare after a 6-min fetch). Checked on the cluster's InferenceX clone, before submit.
-        shas = sorted({r["measured"]["bench_client_commit"] for r in records if r["measured"].get("bench_client_commit")})
+        # Only the infx_lm_eval tool sources it; sglang_few_shot runs in the image (Muse Spark v1 c6, 2026-12-02: a
+        # sglang_few_shot cell was refused here for nothing)
+        shas = sorted({r["measured"]["bench_client_commit"] for r in records if r["measured"].get("bench_client_commit")
+                       and ((r.get("launch") or {}).get("gsm8k") or {}).get("tool") == "infx_lm_eval"})
         got = backend.ensure_bench_commits(shas) if shas else {}
         no_lib = [s[:10] for s in shas if (got.get(s) or {}).get("benchmark_lib") is False]
         if no_lib:
-            sys.exit(f"gsm8k: InferenceX {', '.join(no_lib)} (the bench client of a cell) has the newer infx layout "
-                     "without benchmarks/benchmark_lib.sh, which the runner's GSM8K needs: drop `gsm8k: true`")
+            sys.exit(f"gsm8k: InferenceX {', '.join(no_lib)} (the bench client of a cell whose GSM8K is infx_lm_eval) has "
+                     "the newer infx layout without benchmarks/benchmark_lib.sh, which that GSM8K needs: drop `gsm8k: true`")
 
     run_id =f"{(now or dt.datetime.now(dt.timezone.utc)):%Y%m%d-%H%M%S}_{commit[:8]}_{Path(request_file).stem}"
     run_dir, remote_run = REPO_ROOT / "runs" / run_id, backend.run_dir(run_id)

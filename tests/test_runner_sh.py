@@ -300,3 +300,8 @@ def test_apply_kept_applies_the_saved_tree_and_the_kept_launch(tmp_path):
     (cell / "kept" / "tree.patch").write_text(patch.replace("-A = 1", "-A = 9"))
     p2, _, log2 = run(tmp_path, stubs + func("apply_kept") + "\napply_kept; echo rc=$?\n")
     assert "rc=1" in p2.stdout and "does not apply" in log2 and (ws / "mod.py").read_text() == "A = 2\n"
+
+
+def test_runner_refuses_gsm8k_on_infx_layout_only_for_infx_lm_eval():
+    line = re.search(r'^\s*if \[ "\$INFX_LAYOUT" = infx \] && .*$', RUNNER, re.M).group(0)
+    assert '"${GSM8K_TOOL:-}" = infx_lm_eval' in line
