@@ -135,6 +135,12 @@ unchanged tree): P90 28.03 (-8.6 % vs root: same server args, env and AgentX com
 -7.8 % the same way), tput/GPU 5146, vs BEFORE (v3-140) 28.63: A/A. GSM8K 0.869 under the CI's SIMULATED acceptance
 (SGLANG_SIMULATE_ACC_*): not a real-acceptance number.
 
+**Muse Spark real-acceptance GSM8K on the 24 h kept trees** (12-02, hold 374644, mode after with a saved kept tree, first live
+use): c16 kept tree rebuilt on v3-036 (run 20261202-211813): GSM8K **0.948**, tput/GPU 14090 vs the campaign's own after 14003
+(+0.6 %, same node). Pristine c16 recipe reference on v3-207 (run 20261202-210716, mode baseline): GSM8K **0.948**, tput/GPU
+11662. Both real acceptance (no SGLANG_SIMULATE_ACC_*), both >= 0.94. Needed two fixes: submit takes tree.patch.gz (f9c6243),
+apply_kept starts from Arbor's root commit (fb31fcb). c1 kept tree not rebuildable: its aiter edits were not saved.
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 
