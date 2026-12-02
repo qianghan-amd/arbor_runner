@@ -129,6 +129,12 @@ v3-036 e2e_norm P90 33.244). AFTER (v3-036): tput/GPU 5139.42, e2e_norm P50 232.
 (v3-140): +2.1 %, P90 +7.1 %, P50 -4.1 %, intvty P90 +0.1 %: a cross-node A/A (nothing kept). GSM8K on the kept tree skipped
 (nothing kept). Kept-tree folder has NO_KEEPS.md.
 
+**Muse Spark v1b campaign + AFTER** (12-02, hold 374644 node0 v3-207, run 20261202-154457_619dd4ce_v1b-musespark-c6p90-campaign,
+240 min, GSM8K on): deadline after 2 iterations (1 REVERT), **0 KEEPs**; root e2e_norm P90 30.68. AFTER (same node, same
+unchanged tree): P90 28.03 (-8.6 % vs root: same server args, env and AgentX command; TTFT tail, one replay each; v1 had
+-7.8 % the same way), tput/GPU 5146, vs BEFORE (v3-140) 28.63: A/A. GSM8K 0.869 under the CI's SIMULATED acceptance
+(SGLANG_SIMULATE_ACC_*): not a real-acceptance number.
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 
