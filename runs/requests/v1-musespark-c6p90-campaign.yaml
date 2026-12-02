@@ -16,4 +16,4 @@ exclude_nodes:
 - crsuse2-m2m-v3-128
 - crsuse2-m2m-v3-207
 campaign_minutes: 240   # as J2 (Qiang 12-01)
-gsm8k: true   # GSM8K on the kept tree (real acceptance)
+gsm8k: false   # client 4caa8fbd6a (infx layout) has no benchmark_lib.sh, which the runner's GSM8K needs: GSM8K on the kept tree runs later in mode after (12-02)
