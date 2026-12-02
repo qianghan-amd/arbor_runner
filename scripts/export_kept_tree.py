@@ -154,6 +154,13 @@ def build(run_dir, cell, got, rc):
     kept = json.loads(raw["cell/sessions/full/kept.json"]) if "cell/sessions/full/kept.json" in raw else None
     ex = json.loads(raw["cell/campaign_exit.json"]) if "cell/campaign_exit.json" in raw else (
         json.loads(raw["cell/sessions/full/exit.json"]) if "cell/sessions/full/exit.json" in raw else None)
+    if ex is not None and ex.get("keeps") == 0:
+        # nothing kept: the kept tree is the image's own tree with the record's launch. The checkpoint's patch and
+        # config are then a state Arbor did NOT keep (Muse Spark v1 c6, 2026-12-02: iteration 4's probe), never saved
+        for n in ("tree.patch", "scratch.patch", "history.bundle", "kept_arbor_config.json", "outside.json"):
+            files.pop(n, None)
+        notes["no_keeps"] = ("the campaign kept nothing (keeps 0): the kept tree is the image's tree with the record's "
+                             "launch; the checkpoint's patch/config are a not-kept state and are not saved")
     files["keeps.json"] = (json.dumps({"kept": kept, "keeps": (ex or {}).get("keeps"), "bars": cp.get("bars"),
                                        "ledger": got.get("ledger_keeps") or []}, indent=2) + "\n").encode()
     rec = json.loads(raw["cell/baseline_record.json"]) if "cell/baseline_record.json" in raw else {}
@@ -207,7 +214,7 @@ def readme(run, cp, notes, has_bundle):
 Image `{run.get('image')}` @ `{run.get('image_digest')}`. Node(s): {', '.join(run.get('nodes') or []) or '?'}.
 Arbor bars: baseline {bars.get('baseline')}, best {bars.get('best_metric')} ({bars.get('metric_name')}, {bars.get('metric_direction')}).
 
-## Rebuild the kept tree
+{'**No KEEPs: nothing to rebuild.** The kept tree is the image above with the record launch, unchanged.' + chr(10) + chr(10) if notes.get('no_keeps') else ''}## Rebuild the kept tree
 1. Start the image above (by digest). Its served tree is Arbor's workspace; the campaign's root commit is
    `{run.get('base_commit')}` (root tree `{run.get('root_tree')}`): the image's tree as Arbor first committed it.
 2. In that tree: `git apply tree.patch` (or `gunzip -k tree.patch.gz` first; the cumulative diff root -> kept; profiler

@@ -100,3 +100,11 @@ def test_scrub_leaves_code_alone():
     assert ekt.scrub(code) == (code, 0)
     t, n = ekt.scrub('api_key = "abcdefghijklmnopqrstuvwx"')
     assert n == 1 and "abcdefghij" not in t
+
+
+def test_no_keeps_saves_no_patch_or_config():
+    # Muse Spark v1 c6 (2026-12-02): 0 KEEPs, the checkpoint held iteration 4's probe; it must not pass for a kept tree
+    files = ekt.build(None, "c", got(keeps=0), RC)
+    assert not {"tree.patch", "kept_arbor_config.json", "outside.json"} & set(files)
+    man = json.loads(files["manifest.json"])
+    assert "kept nothing" in man["notes"]["no_keeps"] and "No KEEPs" in files["README.md"].decode()
