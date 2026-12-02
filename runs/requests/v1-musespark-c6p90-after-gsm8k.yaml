@@ -1,0 +1,18 @@
+# Muse Spark v1 (Qiang 12-01/02): GSM8K on the KEPT tree (+ a second after), mode after: v1's exported kept tree applied to the
+# same image on hold 374644 node1 v3-036 right after the campaign job. GSM8K tool sglang_few_shot (in the image).
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+ci_run: '42879019953'
+exclude_nodes:
+- crsuse2-m2m-v3-199
+- crsuse2-m2m-v3-204
+- crsuse2-m2m-v3-036
+- crsuse2-m2m-v3-128
+- crsuse2-m2m-v3-207
+mode: after
+gsm8k: true
+targets:
+- model: muse_spark
+  target: c6_p90
+  record: runs/requests/v1-musespark-c6p90-before.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: ../arbor-ci-kept-trees/kept-tree/20261202-093255_619dd4ce_v1-musespark-c6p90-campaign/muse_spark__c6_p90
