@@ -1,0 +1,26 @@
+{
+  "campaign_exit": {
+    "schema": "arbor.exit/1",
+    "reason": "deadline",
+    "code": 0,
+    "outcome": "finished",
+    "resumable": false,
+    "iteration": 2,
+    "keeps": 0,
+    "map": {
+      "open": 5,
+      "pending": 0,
+      "closed": 21,
+      "exhausted": false,
+      "round": 1,
+      "phase": "active"
+    },
+    "deadline": "2026-12-02T19:50:42Z",
+    "ts": "2026-12-02T19:29:40Z",
+    "detail": "worker_report.json for the master",
+    "arbor": {
+      "version": "0.11.0.dev0",
+      "commit": "2be4714446c93c0a0c45cf56e3cf85048b73c0e1"
+    }
+  }
+}

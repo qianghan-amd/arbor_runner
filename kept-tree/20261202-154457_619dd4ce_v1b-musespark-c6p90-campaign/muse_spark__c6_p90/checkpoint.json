@@ -1,0 +1,50 @@
+{
+  "id": "sha256:b0f0a3529fa10785733326e9971a203ea416cc9a6ad5ec8f072636a00fa464d5",
+  "at": "2026-12-02T19:28:58Z",
+  "arbor": {
+    "git": "2be4714",
+    "version": "0.11.0.dev0"
+  },
+  "bars": {
+    "baseline": 30.67821,
+    "baseline_secondary": null,
+    "best_metric": 30.67821,
+    "best_secondary": null,
+    "guard_ref": {},
+    "iteration": 2,
+    "metric_direction": "max",
+    "metric_name": "e2e_norm_intvty_p90",
+    "request_ref": {},
+    "tier": "kernel"
+  },
+  "fingerprint": {
+    "agent_model": null,
+    "framework": "sglang",
+    "gpu_type": null,
+    "image": null,
+    "mode": "component",
+    "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+    "model_path": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+    "objective": "e2e_norm_intvty_p90",
+    "pack": "agentx",
+    "root_tree": "9ef4c9755f12fd9dd2952baa3b7898cae28117ee",
+    "tp": 8,
+    "workload": {
+      "concurrency": 6,
+      "isl": null,
+      "num_prompts": 320,
+      "osl": null
+    }
+  },
+  "iteration": 2,
+  "iter_max": 2,
+  "history": {
+    "files": {
+      "history.bundle": "96e1841783bec355eb68d66562079e5e9ef105a0599b250fa3f5a80ed682175b",
+      "root.commit": "2401ca13fb2c11e0d64f5576d1ad41d1e05eca7f6b4fe9b5f9f70c47b90f32df"
+    },
+    "head": "f2d957427ceee1a544d1ef8e0452fc9d5856c39a",
+    "root": "9578cb1c63bbe3f92aa96467a406947403c24f37",
+    "root_has_parents": true
+  }
+}
