@@ -123,6 +123,12 @@ v3-140, image `muse-spark-open-mi355-1106@sha256:d231181d...`, before 22:56-00:2
 e2e_norm P50 242.06 / P90 28.63, intvty P90 496.04, 922/987 requests, GSM8K skipped. Campaign + GSM8K on the kept tree +
 AFTER pending (after may be on another node: cross-node noise applies).
 
+**Muse Spark v1 campaign + AFTER** (12-02, hold 374644 node1 v3-036, run 20261202-093255_619dd4ce_v1-musespark-c6p90-campaign,
+mode campaign_after, 240 min, GSM8K off): Arbor exit deadline, 5 iterations, **0 KEEPs** (iteration 5 not measured; root on
+v3-036 e2e_norm P90 33.244). AFTER (v3-036): tput/GPU 5139.42, e2e_norm P50 232.03 / P90 30.65, intvty P90 496.66 vs BEFORE
+(v3-140): +2.1 %, P90 +7.1 %, P50 -4.1 %, intvty P90 +0.1 %: a cross-node A/A (nothing kept). GSM8K on the kept tree skipped
+(nothing kept). Kept-tree folder has NO_KEEPS.md.
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 
