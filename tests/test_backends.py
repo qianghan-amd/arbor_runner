@@ -355,6 +355,24 @@ def test_after_mode_stages_the_kept_tree_and_checks_it(tmp_path):
     with pytest.raises(SystemExit, match="mode after needs the target's kept_tree"):
         submit_ab_test.submit({**req, "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}, "fake-test.yaml", fake,
                               tmp_path / "arbor", dry_run=True)
+    # Muse Spark c16 (2026-12-02): the exporter saves a patch over 1 MB as tree.patch.gz; it is staged unpacked, and
+    # checked against the manifest's sha256 first
+    import gzip
+    (kept / "run.json").write_text(json.dumps({"image_digest": rec["fingerprint"]["image_digest"]}))
+    (kept / "tree.patch").unlink()
+    gz = gzip.compress(b"diff --git a/y b/y\n")
+    (kept / "tree.patch.gz").write_bytes(gz)
+    (kept / "manifest.json").write_text(json.dumps({"files": {"tree.patch.gz": {"sha256": "0" * 64}}}))
+    with pytest.raises(SystemExit, match="tree.patch.gz does not match its manifest sha256"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    import hashlib
+    (kept / "manifest.json").write_text(json.dumps({"files": {"tree.patch.gz": {"sha256": hashlib.sha256(gz).hexdigest()}}}))
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    try:
+        staged = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "kept"
+        assert (staged / "tree.patch").read_bytes() == b"diff --git a/y b/y\n"
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
 
 
 def test_gsm8k_needs_benchmark_lib_only_for_infx_lm_eval(tmp_path):

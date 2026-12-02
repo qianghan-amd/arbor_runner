@@ -1,0 +1,14 @@
+# Real-acceptance GSM8K on the kept tree of the 24 h Muse Spark c16 baseline (run 20261201-074122_619dd4ce_abbase-musespark-c16),
+# master decision 12-02 20:53Z: mode after (the saved kept tree applied in prepare, served with the run's kept launch; the
+# record has no SGLANG_SIMULATE_ACC_* env, so spec decode verifies for real), 1319 questions sglang_few_shot, plus one more
+# 3600 s AgentX replay of the kept tree. Hold 374644 node1 v3-036, ctrl-dir step: staged with --stage-only.
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: after
+gsm8k: true
+targets:
+- model: muse_spark
+  target: c16_tput
+  record: runs/requests/abbase-musespark-c16.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: ../arbor-ci-kept-trees/kept-tree/20261201-074122_619dd4ce_abbase-musespark-c16/muse_spark__c16_tput
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}   # runs inside a hold; only the wall-time check uses this

@@ -24,6 +24,7 @@ refuses the whole submission, with the reasons.
 """
 import argparse
 import datetime as dt
+import gzip
 import hashlib
 import json
 import shutil
@@ -103,7 +104,20 @@ def load_record_file(t):
     return r, why
 
 
-KEPT_FILES = ("tree.patch", "kept_arbor_config.json", "outside.json", "run.json", "keeps.json", "manifest.json")
+KEPT_FILES = ("kept_arbor_config.json", "outside.json", "run.json", "keeps.json", "manifest.json")
+
+
+def kept_patch(d):
+    """The kept tree's patch: tree.patch, or tree.patch.gz (the exporter compresses a patch over 1 MB; Muse Spark c16)."""
+    return next((d / f for f in ("tree.patch", "tree.patch.gz") if (d / f).is_file()), None)
+
+
+def manifest_files(d):
+    """Every file the folder's manifests list (manifest.json, then the --complete additions manifest.<n>.json)."""
+    files = {}
+    for m in sorted(d.glob("manifest*.json")):
+        files.update(json.loads(m.read_text(encoding="utf-8")).get("files") or {})
+    return files
 
 
 def kept_tree_problems(kept, record, mode):
@@ -113,11 +127,17 @@ def kept_tree_problems(kept, record, mode):
     if not kept:
         return ["mode after needs the target's kept_tree (a kept-tree/<run>/<cell> folder of branch kept-trees)"]
     d = Path(kept)
-    miss = [f for f in ("tree.patch", "kept_arbor_config.json", "run.json") if not (d / f).is_file()]
+    miss = [f for f in ("kept_arbor_config.json", "run.json") if not (d / f).is_file()]
+    if not kept_patch(d):
+        miss.insert(0, "tree.patch")
     if miss:
         return [f"kept_tree {d}: missing {miss}"]
     run = json.loads((d / "run.json").read_text(encoding="utf-8"))
     why = []
+    p = kept_patch(d)   # the manifest's sha256 (scripts/export_kept_tree.py) guards a truncated or edited patch
+    want = ((manifest_files(d).get(p.name)) or {}).get("sha256")
+    if want and hashlib.sha256(p.read_bytes()).hexdigest() != want:
+        why.append(f"kept_tree {d}: {p.name} does not match its manifest sha256")
     digest = (record.get("fingerprint") or {}).get("image_digest")
     if run.get("image_digest") and digest and run["image_digest"] != digest:
         why.append(f"kept_tree {d}: its campaign ran image {run['image_digest'][:19]}, this record serves {digest[:19]}: "
@@ -214,6 +234,8 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                 src = Path(t["kept_tree"]) / f
                 if src.exists():
                     shutil.copyfile(src, cdir / "kept" / f)
+            p = kept_patch(Path(t["kept_tree"]))   # staged unpacked: apply_kept reads kept/tree.patch
+            (cdir / "kept" / "tree.patch").write_bytes(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes())
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,

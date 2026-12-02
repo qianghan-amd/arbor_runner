@@ -1,0 +1,13 @@
+# Real-acceptance GSM8K on the PRISTINE Muse Spark c16 recipe (the reference for the c16 kept-tree GSM8K, same TP4 launch,
+# no Arbor change): mode baseline. Placed on hold 374644 node0 v3-207 instead of the c1 kept tree, which cannot be rebuilt
+# (its KEEPs changed /sgl-workspace/aiter, not saved). The record has no SGLANG_SIMULATE_ACC_* env: real acceptance. 1319 questions
+# sglang_few_shot after one 3600 s AgentX replay. Ctrl-dir step: staged with --stage-only.
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: baseline
+gsm8k: true
+targets:
+- model: muse_spark
+  target: c16_tput
+  record: runs/requests/abbase-musespark-c16.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}   # runs inside a hold; only the wall-time check uses this
