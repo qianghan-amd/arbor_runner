@@ -1,0 +1,78 @@
+{
+  "run": {
+    "run_id": "20261201-074102_619dd4ce_abbase-musespark-c1",
+    "cell": "muse_spark__c1_p90",
+    "mode": "full",
+    "arbor_commit": "619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d",
+    "arbor_repo": "AMD-AGI/Arbor",
+    "ci_run": null,
+    "record_epoch": "muse_spark__c1_p90__8a76a78e41_11ba158f",
+    "image": "lmsysorg/sglang-rocm:muse-spark-open",
+    "image_digest": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+    "model": "muse_spark",
+    "target": "c1_p90",
+    "nodes": [
+      "crsuse2-m2m-v3-207"
+    ],
+    "campaign_minutes": 1440,
+    "base_commit": "9578cb1c63bbe3f92aa96467a406947403c24f37",
+    "kept_head": "c56f7333a0b79cef4314d11a7ae0ad4644c19c58",
+    "root_tree": "9ef4c9755f12fd9dd2952baa3b7898cae28117ee",
+    "exported_at": "2026-12-02T08:27:03Z"
+  },
+  "files": {
+    "tree.patch.gz": {
+      "sha256": "d0898fa96889ad14c45b29c0cc93c90602f2bfb2fe871b5c2a6ebc78469a91cd",
+      "bytes": 588680
+    },
+    "README.md": {
+      "sha256": "5962255d05f7b631100f91144383336bb3c8edf66c157bd6fc4eb0a607b72ab1",
+      "bytes": 1310
+    },
+    "checkpoint.json": {
+      "sha256": "1a7471fdf01cb1568082cd6154bd9855e0eb30c217c0ce92ea16e6d406612269",
+      "bytes": 1393
+    },
+    "keeps.json": {
+      "sha256": "b871b5096b56bf0c98c53185df639c100fd7fd8a43d843ccf0b72c47aa6b8b99",
+      "bytes": 784
+    },
+    "kept_arbor_config.json": {
+      "sha256": "7d81a4aeab5317094abb0484f215d6b2a2f3323abfb942d24a7b14ea4b88cf29",
+      "bytes": 1398
+    },
+    "outside.json": {
+      "sha256": "8265f4d3a6ed8752f755a9745d27390b9bf077d5fa70e383b95d56bc48f2aa70",
+      "bytes": 546
+    },
+    "results.json": {
+      "sha256": "d7dbd74f6fed145047129a28663d9a3733ecd40e3bafc17ea5d33e0e489f633e",
+      "bytes": 7821
+    },
+    "run.json": {
+      "sha256": "ecca326b01be3d5bab74453698ff6a9e1812c73ed5b85c71e7cb955d471c53a2",
+      "bytes": 769
+    },
+    "scratch.patch": {
+      "sha256": "fe2f55c5b5184ffe613865cc6c3e61b2c53460ed2734380968887748d078dd34",
+      "bytes": 932717
+    }
+  },
+  "notes": {
+    "dropped": {
+      "history/history.bundle": "9470047 bytes > 2097152"
+    },
+    "redacted": {},
+    "patch_sections_dropped": [
+      "scratch:eval/repro/server_swaflush.log.gz",
+      "scratch:eval/routed/distinct_served_M8_sample.npy"
+    ],
+    "compressed": [
+      "tree.patch.gz"
+    ]
+  },
+  "caps": {
+    "file": 2097152,
+    "run": 20971520
+  }
+}
