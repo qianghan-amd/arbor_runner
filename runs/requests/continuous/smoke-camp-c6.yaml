@@ -1,0 +1,13 @@
+# arbor-continuous cycle 1 (Qiang 2026-12-03): SMOKE: 30-min campaign_smoke c6 TP8: new Arbor + Opus 5.5 pin + save_trees
+# Arbor main fd94274c (latest at staging), InferenceX 1e6dd5bc recipe records (runs/continuous/build_records.sh). Hold ctrl-dir steps.
+commit: fd94274ce2c0c2f0738aa52e759173a27c027d83
+mode: campaign_smoke
+campaign_minutes: 30
+agent_model: claude-opus-5-5
+gsm8k: false
+targets:
+- model: muse_spark
+  target: c6_p90
+  record: runs/requests/continuous/muse_spark-c6_p90.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}
