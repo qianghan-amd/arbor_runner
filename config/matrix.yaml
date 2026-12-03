@@ -32,6 +32,14 @@ models:
       c1_p90:   { kind: p90,  conc: 1,  expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
       # arbor-ci first version (Qiang 2026-12-01): CI 42879019953's own c6 TP8 recipe (override_tp8_c6, stream-interval 50)
       c6_p90:   { kind: p90,  conc: 6,  expected_host: { framework: sglang, tp: 8, ep: 8, dcp: 1 } }
+      # arbor-continuous (Qiang 2026-12-03): the other CI curve points, InferenceX configs/amd-master.yaml
+      # musespark-fp4-mi355x-sglang-agentic-dflash: TP8 [6, 10, 28], TP4 KV offload dram/hicache [28, 36, 40, 58]
+      c10_p90:   { kind: p90,  conc: 10, expected_host: { framework: sglang, tp: 8, ep: 8, dcp: 1 } }
+      c28_tp8_tput: { kind: tput, conc: 28, expected_host: { framework: sglang, tp: 8, ep: 8, dcp: 1 } }
+      c28_tp4_tput: { kind: tput, conc: 28, expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
+      c36_tput:  { kind: tput, conc: 36, expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
+      c40_tput:  { kind: tput, conc: 40, expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
+      c58_tput:  { kind: tput, conc: 58, expected_host: { framework: sglang, tp: 4, ep: 4, dcp: 1 } }
   kimik3:
     infmax_prefix: kimik3   # InferenceX MODEL_PREFIX (CI artifact names); from the stored baselines
     status: active

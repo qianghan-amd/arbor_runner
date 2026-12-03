@@ -5,9 +5,10 @@ def test_matrix_cells():
     m = config.load_matrix()
     active = config.cells(m)
     # 6 active models x 2 (design.md 2.1), + muse_spark c6_p90 (CI 42879019953, the arbor-ci first version, 2026-12-01)
-    assert len(active) == 13
-    assert len(config.cells(m, include_placeholder=True)) == 15  # + qwen38 placeholder
-    assert ("muse_spark", "c6_p90") in active
+    # + the other 6 muse_spark CI curve points (arbor-continuous, 2026-12-03)
+    assert len(active) == 19
+    assert len(config.cells(m, include_placeholder=True)) == 21  # + qwen38 placeholder
+    assert ("muse_spark", "c6_p90") in active and ("muse_spark", "c58_tput") in active
     assert ("kimik3", "c32_tput") in active and ("qwen38", "c1_p90") not in active
 
 
