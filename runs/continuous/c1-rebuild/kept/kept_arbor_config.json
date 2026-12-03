@@ -1,0 +1,31 @@
+{
+  "server_env": {
+    "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+    "AIPERF_HTTP_TCP_USER_TIMEOUT": "900000",
+    "AIPERF_REQUIRED_SERVER_METRIC_PREFIX": "sglang:",
+    "AITER_UA_SWA_SPLITK": "1",
+    "DP_ATTENTION": "false",
+    "DURATION": "3600",
+    "EP_SIZE": "4",
+    "FRAMEWORK": "sglang",
+    "GPU_COUNT": "4",
+    "HF_HUB_CACHE": "/hf-hub",
+    "HF_HUB_OFFLINE": "1",
+    "IMAGE": "lmsysorg/sglang-rocm:muse-spark-open",
+    "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+    "KV_OFFLOADING": "none",
+    "MODEL_PREFIX": "musespark",
+    "MUSE_MOE_BACKEND": "flydsl",
+    "PRECISION": "fp4",
+    "PYTHONNOUSERSITE": "1",
+    "RUNNER_TYPE": "mi355x",
+    "SGLANG_TIMEOUT_KEEP_ALIVE": "900",
+    "SGLANG_USE_AITER": "1",
+    "SGLANG_USE_AITER_UNIFIED_ATTN": "1",
+    "SPEC_DECODING": "dflash",
+    "TOTAL_CPU_DRAM_GB": "0",
+    "TP": "4",
+    "WEKA_LOADER_OVERRIDE": "semianalysis_cc_traces_weka_062126_256k"
+  },
+  "server_flags": "--tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics"
+}

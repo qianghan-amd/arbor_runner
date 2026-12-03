@@ -1,0 +1,13 @@
+# c1 24 h kept tree, rebuilt with its aiter side (Qiang via master 2026-12-03 17:40Z): mode after, 3600 s AgentX + GSM8K
+# sglang_few_shot 1319 on one server (the harness of the c16 check, 0.948); the c1 record has no SIMULATE env (real
+# acceptance). Kept tree: runs/continuous/c1-rebuild/kept (REBUILD.md). Hold 374644 node1 v3-036.
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: after
+gsm8k: true
+targets:
+- model: muse_spark
+  target: c1_p90
+  record: runs/continuous/c1-rebuild/record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: runs/continuous/c1-rebuild/kept
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}

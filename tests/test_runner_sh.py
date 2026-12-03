@@ -396,8 +396,9 @@ def test_apply_kept_trees_applies_each_tree_patch_at_its_repository_top(tmp_path
     (t / "aiter.patch").write_bytes(patch.encode())
     (t / "trees.json").write_text(json.dumps({"trees": [
         {"path": (repo / "aiter").as_posix(), "start": "1", "kept": "2", "patch": "aiter.patch"},
-        {"path": "/opt/flydsl", "start": "3", "kept": "3", "patch": None}]}, indent=1))
-    stubs = 'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+        {"path": "/opt/flydsl", "start": "3", "kept": "3", "patch": None}]}))   # one line: the runner parses JSON (c1 rebuild)
+    stubs = (f'PY="{sys.executable.replace(os.sep, "/")}"\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n')
     p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept; echo rc=$?\n")
     assert "rc=0" in p.stdout, p.stdout + p.stderr + log
     assert (repo / "aiter" / "k.py").read_text() == "A = 2\n" and "trees/aiter.patch applied" in log

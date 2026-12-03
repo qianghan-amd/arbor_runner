@@ -461,8 +461,10 @@ apply_kept_trees() {
         else
             log "kept: $1/trees/$patch does not apply to $path in the image"; return 1
         fi
-    done < <(sed -n 's/.*"path": *"\([^"]*\)".*/\1/p; s/.*"patch": *"\([^"]*\)".*/@\1/p' "$t/trees.json" \
-             | awk '/^@/ {print p, substr($0, 2); next} {p = $0}')
+    done < <("$PY" -c 'import json, sys
+for r in json.load(open(sys.argv[1]))["trees"]:
+    if r.get("patch"):
+        print(r["path"], r["patch"])' "$t/trees.json")
 }
 
 # A measured phase is serve_up (launch, health, bench env), one agentx_bench per concurrency, gsm8k_eval, stop_server
