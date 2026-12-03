@@ -333,7 +333,7 @@ def test_apply_kept_starts_from_the_campaigns_root_commit(tmp_path):
     assert (ws / "mod.py").read_text() == "A = 2\n" and not (ws / "img.py").exists()   # the root's tree + the patch
     assert (ws / "gen.hip").read_text() == "new\n" and "1 untracked file(s) the patch creates were removed" in p.stdout
     # a root the image's repo lacks refuses before touching anything
-    subprocess.run(g + ["reset", "-q", "--hard", "HEAD~1"], check=True)   # back to the image's commit
+    subprocess.run(g + ["reset", "-q", "--hard", "HEAD~2"], check=True)   # back to the image's commit (kept tree, launch)
     p2, _, log2 = run(tmp_path, body.replace(root, "f" * 40))
     assert "rc=1" in p2.stdout and "not in the image's framework repo" in log2 and (ws / "mod.py").read_text() == "A = 5\n"
 
@@ -398,10 +398,10 @@ def test_apply_kept_trees_applies_each_tree_patch_at_its_repository_top(tmp_path
         {"path": (repo / "aiter").as_posix(), "start": "1", "kept": "2", "patch": "aiter.patch"},
         {"path": "/opt/flydsl", "start": "3", "kept": "3", "patch": None}]}, indent=1))
     stubs = 'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
-    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees; echo rc=$?\n")
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept; echo rc=$?\n")
     assert "rc=0" in p.stdout, p.stdout + p.stderr + log
     assert (repo / "aiter" / "k.py").read_text() == "A = 2\n" and "trees/aiter.patch applied" in log
-    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees; echo rc=$?\n")   # again: refused
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept; echo rc=$?\n")   # again: refused
     assert "rc=1" in p2.stdout and "does not apply" in log2
 
 
@@ -419,3 +419,36 @@ def test_accept_mode_serves_with_real_acceptance_and_runs_the_ci_eval():
 def test_serve_cmd_unset_drops_env_keys():
     src = (REPO_ROOT / "scripts" / "runner" / "serve_cmd.py").read_text(encoding="utf-8")
     assert 'flag in ("--set", "--unset")' in src and "if k not in unset" in src
+
+
+def test_apply_kept_merges_a_second_kept_tree_and_writes_the_launch_last(tmp_path):
+    # arbor-continuous (2026-12-03): the cycle's two campaigns' kept trees, the second merged on the first
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = lambda *a: subprocess.run(["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                  check=True, capture_output=True, text=True).stdout
+    g("init", "-q")
+    (ws / "a.py").write_bytes(b"A = 1\n")
+    (ws / "b.py").write_bytes(b"B = 1\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "root")
+    first = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-A = 1\n+A = 2\n"
+    second = ("diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-B = 1\n+B = 2\n"
+              "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-A = 1\n+A = 3\n")
+    cell = tmp_path / "cell"
+    (cell / "kept" / "extra" / "1").mkdir(parents=True)
+    (cell / "kept" / "tree.patch").write_bytes(first.encode())
+    (cell / "kept" / "extra" / "1" / "tree.patch").write_bytes(second.encode())
+    (cell / "kept" / "kept_arbor_config.json").write_text('{"server_flags": "--x", "server_env": {}}')
+    shutil.copyfile(REPO_ROOT / "scripts" / "runner" / "merge_apply.py", cell / "merge_apply.py")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
+             f'python3() {{ "{sys.executable.replace(os.sep, "/")}" "$@"; }}; export -f python3\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("apply_kept") + "\napply_kept; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert (ws / "a.py").read_text() == "A = 2\n" and (ws / "b.py").read_text() == "B = 2\n"   # a.py: the first's
+    assert "1 applied, 0 merged (3-way), 1 conflict(s) kept from the first tree: a.py" in p.stdout
+    assert '"--x"' in (ws / "arbor" / "config.json").read_text()
+    assert [r["result"] for r in json.loads((cell / "kept" / "extra" / "1" / "merge.json").read_text())["files"]] == [
+        "applied", "conflict"]

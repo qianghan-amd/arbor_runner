@@ -38,7 +38,7 @@ import yaml
 
 from arbor_ab import REPO_ROOT, backends, baseline, ci_baseline, config, render
 
-RUNNER_FILES = ("runner.sh", "serve_cmd.py", "fetch.py")
+RUNNER_FILES = ("runner.sh", "serve_cmd.py", "fetch.py", "merge_apply.py")
 SHELL_EXT = (".sh", ".bash", ".sbatch")
 
 
@@ -158,6 +158,53 @@ def kept_tree_problems(kept, record, mode):
     return why
 
 
+def kept_list(t):
+    """A target's kept trees: `kept_tree` is one folder, or a list (the first applied in full, the rest merged on it)."""
+    k = t.get("kept_tree")
+    return [] if not k else [k] if isinstance(k, str) else list(k)
+
+
+def stage_kept(src, dst):
+    """One kept tree into the cell: its small files, tree.patch and the other trees' patches unpacked."""
+    src = Path(src)
+    dst.mkdir(parents=True)
+    for f in KEPT_FILES + ("record.json",):
+        if (src / f).exists():
+            shutil.copyfile(src / f, dst / f)
+    p = kept_patch(src)
+    (dst / "tree.patch").write_bytes(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes())
+    rows = kept_trees(src)
+    if rows:
+        (dst / "trees").mkdir()
+        shutil.copyfile(src / "trees" / "trees.json", dst / "trees" / "trees.json")
+        for row in rows:
+            s = tree_patch(src, row)
+            (dst / "trees" / row["patch"]).write_bytes(gzip.decompress(s.read_bytes()) if s.suffix == ".gz" else s.read_bytes())
+
+
+# device and per-run keys that are never a kept switch
+NOT_SWITCHES = {"HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES", "GPU_COUNT", "DURATION"}
+
+
+def record_launch(record, trees):
+    """kept_launch: record (arbor-continuous, 2026-12-03): a point other than the campaign's runs its own CI launch
+    (flags and env of the record), plus the env switches the kept trees' launches added over their campaign's own
+    record (a kept code path that an env key turns on, e.g. SGLANG_AMD_MONO_MUSE_DEFER_K1). A tuned value of a key the
+    campaign's record already had stays with that campaign's point. Needs each tree's record.json (export_kept_tree.py)."""
+    base = json.loads((Path(trees[0]) / "kept_arbor_config.json").read_text(encoding="utf-8"))
+    env = {k: str(v) for k, v in (record["host"].get("server_env") or {}).items()}
+    added = {}
+    for d in trees:
+        rec_p = Path(d) / "record.json"
+        if not rec_p.is_file():
+            sys.exit(f"kept_launch record: {d} has no record.json (the campaign's own record): its switches are unknown")
+        own = (json.loads(rec_p.read_text(encoding="utf-8"))["host"].get("server_env") or {})
+        kept_env = json.loads((Path(d) / "kept_arbor_config.json").read_text(encoding="utf-8")).get("server_env") or {}
+        added.update({k: str(v) for k, v in kept_env.items() if k not in own and k not in NOT_SWITCHES})
+    return {**base, "server_flags": record["host"].get("server_flags") or "", "server_env": {**env, **added},
+            "_kept_launch": {"from": "record", "record": record.get("epoch_id"), "switches_added": sorted(added)}}
+
+
 def kept_trees(d):
     """The other editable trees that moved: trees/trees.json rows with a patch."""
     p = Path(d) / "trees" / "trees.json"
@@ -217,7 +264,14 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         if t.get("weights_path") and not str(t["weights_path"]).startswith("/"):
             why.append(f"weights_path {t['weights_path']!r} must be an absolute path on the node")
         if r is not None and (t.get("kept_tree") or mode in ("after", "accept")):
-            why += kept_tree_problems(t.get("kept_tree"), r, mode)
+            for k in kept_list(t) or [None]:
+                why += kept_tree_problems(k, r, mode)
+            if t.get("kept_launch", "own") not in ("own", "record"):
+                why.append(f"kept_launch: own (the first kept tree's launch) or record, not {t['kept_launch']!r}")
+            roots = {json.loads((Path(k) / "run.json").read_text(encoding="utf-8")).get("base_commit")
+                     for k in kept_list(t) if (Path(k) / "run.json").is_file()}
+            if len(roots) > 1:
+                why.append(f"kept trees from different roots {sorted(map(str, roots))}: they cannot be merged")
         if why:
             refusals.append(f"{t['model']}/{t['target']}: " + "; ".join(why))
         records.append(r)
@@ -255,21 +309,12 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                               bench=bench, max_attempts=max_attempts, gsm8k_tool=gsm8k_tool)
         write(cdir / "cell.env", render.env_file(env))
         if t.get("kept_tree"):   # staged with the cell: runner.sh apply_kept (prepare) applies it in the container
-            (cdir / "kept").mkdir()
-            for f in KEPT_FILES:
-                src = Path(t["kept_tree"]) / f
-                if src.exists():
-                    shutil.copyfile(src, cdir / "kept" / f)
-            p = kept_patch(Path(t["kept_tree"]))   # staged unpacked: apply_kept reads kept/tree.patch
-            (cdir / "kept" / "tree.patch").write_bytes(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes())
-            rows = kept_trees(t["kept_tree"])      # the other editable trees: kept/trees/trees.json + <patch>
-            if rows:
-                (cdir / "kept" / "trees").mkdir()
-                shutil.copyfile(Path(t["kept_tree"]) / "trees" / "trees.json", cdir / "kept" / "trees" / "trees.json")
-                for row in rows:
-                    src = tree_patch(t["kept_tree"], row)
-                    (cdir / "kept" / "trees" / row["patch"]).write_bytes(
-                        gzip.decompress(src.read_bytes()) if src.suffix == ".gz" else src.read_bytes())
+            trees = kept_list(t)
+            stage_kept(trees[0], cdir / "kept")
+            for i, extra in enumerate(trees[1:], 1):   # merged on top of the first, file by file (merge_apply.py)
+                stage_kept(extra, cdir / "kept" / "extra" / str(i))
+            if t.get("kept_launch", "own") == "record":
+                write(cdir / "kept" / "kept_arbor_config.json", json.dumps(record_launch(r, trees), indent=2) + "\n")
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,

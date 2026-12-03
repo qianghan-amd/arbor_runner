@@ -422,26 +422,45 @@ apply_kept() {
     in_c "cd '$WORKSPACE_ROOT' && git apply --check '$k/tree.patch'" \
         || { in_c "cd '$WORKSPACE_ROOT' && git read-tree -u --reset HEAD"
              log "kept: tree.patch does not apply to the campaign's root ${base:-(none in run.json)} in the image's framework tree"; return 1; }
-    in_c "cd '$WORKSPACE_ROOT' && git apply '$k/tree.patch' && mkdir -p arbor && cp '$k/kept_arbor_config.json' arbor/config.json \
-          && git add -A && git commit -q -m 'kept tree (scripts/export_kept_tree.py)' \
+    in_c "cd '$WORKSPACE_ROOT' && git apply '$k/tree.patch' && git add -A && git commit -q -m 'kept tree (scripts/export_kept_tree.py)' \
           && echo \"kept tree applied: \$(git diff --stat HEAD~1 HEAD | tail -1); framework tree at \$(git rev-parse --short HEAD)\"" \
         | sed 's/^/[runner] /'
     [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: applying tree.patch failed"; return 1; }
-    apply_kept_trees || return 1
+    apply_kept_trees kept || return 1
+    # more kept trees (arbor-continuous: the cycle's second campaign), merged on the first file by file; a file the
+    # 3-way merge cannot settle keeps the first tree's version (merge_apply.py; listed in kept/extra/<n>/merge.json)
+    local x n
+    for x in "$CELL_DIR"/kept/extra/*/; do
+        [ -f "$x/tree.patch" ] || continue
+        n=$(basename "$x")
+        in_c "cd '$WORKSPACE_ROOT' && python3 /workspace/exp/merge_apply.py '$WORKSPACE_ROOT' $k/extra/$n/tree.patch \
+              $k/extra/$n/merge.json 'kept tree $n' && git add -A && git commit -q --allow-empty -m 'kept tree $n merged'" \
+            | sed 's/^/[runner] /'
+        [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: merging kept tree $n failed"; return 1; }
+        apply_kept_trees "kept/extra/$n" soft || return 1
+    done
+    in_c "cd '$WORKSPACE_ROOT' && mkdir -p arbor && cp '$k/kept_arbor_config.json' arbor/config.json && git add -A \
+          && git commit -q -m 'kept launch'" || { log "kept: writing the kept launch failed"; return 1; }
     log "kept: launch from kept_arbor_config.json (sha256 $(sha256sum "$CELL_DIR/kept/kept_arbor_config.json" | cut -c1-12))"
 }
 
-# The other editable trees' KEEPs (kept/trees/, from save_trees): `git diff` in a tree gives paths from its repository's
-# top, so each patch is applied there (a subdirectory's `git apply` would skip what lies outside it).
+# The other editable trees' KEEPs (<kept dir>/trees/, from save_trees): `git diff` in a tree gives paths from its
+# repository's top, so each patch is applied there (a subdirectory's `git apply` would skip what lies outside it).
+# apply_kept_trees <dir under the cell> [soft]: soft (a merged second tree): a patch that does not apply on the first
+# tree's is left out and logged, as a conflicting file is.
 apply_kept_trees() {
-    local t=$CELL_DIR/kept/trees path patch
+    local t=$CELL_DIR/$1/trees ct=/workspace/exp/$1/trees path patch
     [ -f "$t/trees.json" ] || return 0
     while read -r path patch; do
         patch=${patch%$'\r'}
-        in_c "top=\$(git -C '$path' rev-parse --show-toplevel 2>/dev/null || echo '$path') && cd \"\$top\" \
-              && git apply --check '/workspace/exp/kept/trees/$patch' && git apply '/workspace/exp/kept/trees/$patch'" \
-            || { log "kept: trees/$patch does not apply to $path in the image"; return 1; }
-        log "kept: tree $path: trees/$patch applied"
+        if in_c "top=\$(git -C '$path' rev-parse --show-toplevel 2>/dev/null || echo '$path') && cd \"\$top\" \
+              && git apply --check '$ct/$patch' && git apply '$ct/$patch'"; then
+            log "kept: tree $path: $1/trees/$patch applied"
+        elif [ "${2:-}" = soft ]; then
+            log "kept: tree $path: $1/trees/$patch does not apply on the first kept tree: left out (conflict)"
+        else
+            log "kept: $1/trees/$patch does not apply to $path in the image"; return 1
+        fi
     done < <(sed -n 's/.*"path": *"\([^"]*\)".*/\1/p; s/.*"patch": *"\([^"]*\)".*/@\1/p' "$t/trees.json" \
              | awk '/^@/ {print p, substr($0, 2); next} {p = $0}')
 }

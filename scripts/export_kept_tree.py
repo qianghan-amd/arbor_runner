@@ -178,6 +178,8 @@ def build(run_dir, cell, got, rc):
     files["keeps.json"] = (json.dumps({"kept": kept, "keeps": (ex or {}).get("keeps"), "bars": cp.get("bars"),
                                        "ledger": got.get("ledger_keeps") or []}, indent=2) + "\n").encode()
     rec = json.loads(raw["cell/baseline_record.json"]) if "cell/baseline_record.json" in raw else {}
+    if rec:   # the campaign's own launch: submit's kept_launch record tells the switches the kept launch added to it
+        files["record.json"] = text("record.json", raw["cell/baseline_record.json"])
     nodes = got.get("nodes") or []
     fp = rec.get("fingerprint") or {}
     run = {"run_id": rc["run_id"], "cell": cell, "mode": rc.get("mode"), "arbor_commit": rc.get("commit"),

@@ -453,3 +453,38 @@ def test_accept_mode_needs_gsm8k_and_takes_an_optional_kept_tree(tmp_path):
         assert "MODE=accept" in env and "GSM8K_TOOL=infx_eval" in env and "NQ_FULL=1319" in env
     finally:
         shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+
+
+def test_two_kept_trees_and_the_record_launch(tmp_path):
+    # arbor-continuous (2026-12-03): the second kept tree is staged as kept/extra/1; kept_launch record = the point's CI
+    # launch plus the env switches each kept launch added over its campaign's own record
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    (tmp_path / "cluster").mkdir()
+    from arbor_ab import baseline as bl
+    rec = bl.load_latest("dsv41flash", "c1_p90")
+    dirs = []
+    for i, (own_env, kept_env) in enumerate((({"A": "1"}, {"A": "9", "SW1": "1"}), ({"B": "1"}, {"B": "1", "SW2": "on"}))):
+        d = tmp_path / f"k{i}"
+        d.mkdir()
+        (d / "tree.patch").write_text(f"diff --git a/x{i} b/x{i}\n")
+        (d / "kept_arbor_config.json").write_text(json.dumps({"server_flags": f"--tuned {i}", "server_env": kept_env}))
+        (d / "run.json").write_text(json.dumps({"image_digest": rec["fingerprint"]["image_digest"], "base_commit": "r00t"}))
+        (d / "record.json").write_text(json.dumps({"host": {"server_env": own_env}}))
+        dirs.append(str(d))
+    req = {"commit": sha, "mode": "after", "targets": [{"model": "dsv41flash", "target": "c1_p90", "kept_tree": dirs,
+                                                         "kept_launch": "record"}]}
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    try:
+        k = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "kept"
+        assert (k / "extra" / "1" / "tree.patch").read_text() == "diff --git a/x1 b/x1\n"
+        launch = json.loads((k / "kept_arbor_config.json").read_text())
+        assert launch["server_flags"] == rec["host"]["server_flags"]          # the point's own CI flags
+        assert launch["server_env"]["SW1"] == "1" and launch["server_env"]["SW2"] == "on" and "A" not in launch["server_env"]
+        assert launch["_kept_launch"]["switches_added"] == ["SW1", "SW2"]
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+    (tmp_path / "k1" / "run.json").write_text(json.dumps({"image_digest": rec["fingerprint"]["image_digest"], "base_commit": "other"}))
+    import pytest
+    with pytest.raises(SystemExit, match="different roots"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
