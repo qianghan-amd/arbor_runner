@@ -425,7 +425,23 @@ apply_kept() {
           && echo \"kept tree applied: \$(git diff --stat HEAD~1 HEAD | tail -1); framework tree at \$(git rev-parse --short HEAD)\"" \
         | sed 's/^/[runner] /'
     [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: applying tree.patch failed"; return 1; }
+    apply_kept_trees || return 1
     log "kept: launch from kept_arbor_config.json (sha256 $(sha256sum "$CELL_DIR/kept/kept_arbor_config.json" | cut -c1-12))"
+}
+
+# The other editable trees' KEEPs (kept/trees/, from save_trees): `git diff` in a tree gives paths from its repository's
+# top, so each patch is applied there (a subdirectory's `git apply` would skip what lies outside it).
+apply_kept_trees() {
+    local t=$CELL_DIR/kept/trees path patch
+    [ -f "$t/trees.json" ] || return 0
+    while read -r path patch; do
+        patch=${patch%$'\r'}
+        in_c "top=\$(git -C '$path' rev-parse --show-toplevel 2>/dev/null || echo '$path') && cd \"\$top\" \
+              && git apply --check '/workspace/exp/kept/trees/$patch' && git apply '/workspace/exp/kept/trees/$patch'" \
+            || { log "kept: trees/$patch does not apply to $path in the image"; return 1; }
+        log "kept: tree $path: trees/$patch applied"
+    done < <(sed -n 's/.*"path": *"\([^"]*\)".*/\1/p; s/.*"patch": *"\([^"]*\)".*/@\1/p' "$t/trees.json" \
+             | awk '/^@/ {print p, substr($0, 2); next} {p = $0}')
 }
 
 # A measured phase is serve_up (launch, health, bench env), one agentx_bench per concurrency, gsm8k_eval, stop_server
@@ -645,6 +661,35 @@ analysis_extras() {   # ruppell's analysis side needs duckdb and pyarrow, which 
     fi
 }
 
+# The KEEPs in editable trees other than the served one (aiter, flydsl, ...): Arbor's checkpoint holds only the served
+# tree's history, and the container goes at the job's end (Muse Spark c1 24 h, 2026-12-02: its aiter edits were lost).
+# sessions/full/trees.json has each tree's commit at the start, kept.json its kept commit: save the diff of each that
+# moved, in the container while it is up, to $CELL_DIR/kept_trees/ (export_kept_tree.py takes them along).
+save_trees() {
+    local s=$CELL_DIR/sessions/full out=$CELL_DIR/kept_trees path start kept patch n=0
+    [ -f "$s/trees.json" ] && [ -f "$s/kept.json" ] || { log "campaign: no other editable trees (no trees.json)"; return 0; }
+    mkdir -p "$out"
+    while read -r path start kept patch; do
+        patch=${patch%$'\r'}
+        [ "$patch" != - ] || continue
+        in_c "git -C '$path' diff --binary '$start' '$kept'" > "$out/$patch" \
+            || { log "campaign: tree $path: git diff $start..$kept failed"; return 1; }
+        n=$((n + 1)); log "campaign: tree $path: ${start:0:8} -> ${kept:0:8}, kept_trees/$patch ($(wc -c < "$out/$patch") bytes)"
+    done < <("$PY" - "$s/trees.json" "$s/kept.json" "$out/trees.json" <<'PYEOF'
+import json, re, sys
+start = (json.load(open(sys.argv[1])).get("trees") or {})
+kept = (json.load(open(sys.argv[2])).get("trees") or {})
+rows = [{"path": p, "start": start[p], "kept": kept.get(p),
+         "patch": re.sub(r"[^A-Za-z0-9._-]", "_", p.lstrip("/")) + ".patch" if kept.get(p) not in (None, start[p]) else None}
+        for p in sorted(start)]
+json.dump({"trees": rows}, open(sys.argv[3], "w"), indent=1)
+for r in rows:
+    print(r["path"], r["start"], r["kept"] or "-", r["patch"] or "-")
+PYEOF
+)
+    log "campaign: other editable trees: $n moved (kept_trees/trees.json)"
+}
+
 campaign() {
     campaign_env || return 1
     analysis_extras
@@ -673,6 +718,7 @@ campaign() {
     # test of CI 45587499093: "Root baseline: not measured", GPU_COUNT); generate_report.py flags it
     local rb; rb=$(grep '^\[arbor\] Root baseline: ' "$NL_LOG/campaign.log" | grep -v ': serving ' | head -1 | cut -c1-300)
     log "campaign: ${rb:-no root baseline result line in campaign.log}"
+    save_trees || log "campaign: saving the other editable trees failed (the kept tree cannot be rebuilt in full)"
     # A standalone run that ends on its own leaves its last iteration's server up (P6 job 301447: exit reason done,
     # then `after` found a server on $PORT and failed). Restart our container: every process in it ends (Arbor's
     # server too), its files stay (the kept framework tree, JIT caches). Then the GPUs must be free, as after

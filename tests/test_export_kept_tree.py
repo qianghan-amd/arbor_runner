@@ -108,3 +108,16 @@ def test_no_keeps_saves_no_patch_or_config():
     assert not {"tree.patch", "kept_arbor_config.json", "outside.json"} & set(files)
     man = json.loads(files["manifest.json"])
     assert "kept nothing" in man["notes"]["no_keeps"] and "No KEEPs" in files["README.md"].decode()
+
+
+def test_other_editable_trees_travel_with_the_kept_tree(tmp_path):
+    # Muse Spark c1 24 h (2026-12-02): its aiter KEEPs were lost; runner.sh save_trees now leaves kept_trees/ in the cell
+    trees = json.dumps({"trees": [{"path": "/sgl-workspace/aiter/aiter", "start": "27e7", "kept": "b394"}]}).encode()
+    aiter = "diff --git a/k.py b/k.py\n--- a/k.py\n+++ b/k.py\n@@ -1 +1 @@\n-a\n+b\n"
+    files = ekt.build(None, "c", got(extra={"cell/kept_trees/sgl-workspace_aiter_aiter.patch": aiter.encode(),
+                                            "cell/kept_trees/trees.json": trees}), RC)
+    assert files["trees/sgl-workspace_aiter_aiter.patch"].decode() == aiter and files["trees/trees.json"] == trees
+    d, written = ekt.write(tmp_path, "r1", "c", files)
+    assert (d / "trees" / "sgl-workspace_aiter_aiter.patch").read_text() == aiter
+    assert not any(n.startswith("trees/") for n in ekt.build(None, "c", got(keeps=0, extra={
+        "cell/kept_trees/trees.json": trees}), RC))                         # 0 KEEPs: nothing of the trees either

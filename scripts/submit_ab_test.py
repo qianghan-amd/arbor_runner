@@ -144,9 +144,27 @@ def kept_tree_problems(kept, record, mode):
                    "the patch applies to the campaign's image")
     keeps = json.loads((d / "keeps.json").read_text(encoding="utf-8")) if (d / "keeps.json").is_file() else {}
     if ((keeps.get("kept") or {}).get("trees")):
-        why.append(f"kept_tree {d}: KEEPs in other editable trees {sorted(keeps['kept']['trees'])} (only the served "
-                   "tree's tree.patch is applied so far)")
+        # other editable trees (aiter, ...): their KEEP diffs come in trees/ (runner.sh save_trees, 2026-12-03); an older
+        # export has none (Muse Spark c1 24 h: its aiter edits were never saved)
+        if not (d / "trees" / "trees.json").is_file():
+            why.append(f"kept_tree {d}: KEEPs in other editable trees {sorted(keeps['kept']['trees'])}, and no "
+                       "trees/trees.json: their edits were not saved, the kept tree cannot be rebuilt")
+        else:
+            miss = [r["patch"] for r in kept_trees(d) if not tree_patch(d, r)]
+            if miss:
+                why.append(f"kept_tree {d}: trees/trees.json lists {miss}, not in trees/")
     return why
+
+
+def kept_trees(d):
+    """The other editable trees that moved: trees/trees.json rows with a patch."""
+    p = Path(d) / "trees" / "trees.json"
+    return [r for r in json.loads(p.read_text(encoding="utf-8"))["trees"] if r.get("patch")] if p.is_file() else []
+
+
+def tree_patch(d, row):
+    return next((Path(d) / "trees" / f for f in (row["patch"], row["patch"] + ".gz") if (Path(d) / "trees" / f).is_file()),
+                None)
 
 
 def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False, now=None, records=None, stage_only=False):
@@ -236,6 +254,14 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                     shutil.copyfile(src, cdir / "kept" / f)
             p = kept_patch(Path(t["kept_tree"]))   # staged unpacked: apply_kept reads kept/tree.patch
             (cdir / "kept" / "tree.patch").write_bytes(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes())
+            rows = kept_trees(t["kept_tree"])      # the other editable trees: kept/trees/trees.json + <patch>
+            if rows:
+                (cdir / "kept" / "trees").mkdir()
+                shutil.copyfile(Path(t["kept_tree"]) / "trees" / "trees.json", cdir / "kept" / "trees" / "trees.json")
+                for row in rows:
+                    src = tree_patch(t["kept_tree"], row)
+                    (cdir / "kept" / "trees" / row["patch"]).write_bytes(
+                        gzip.decompress(src.read_bytes()) if src.suffix == ".gz" else src.read_bytes())
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,

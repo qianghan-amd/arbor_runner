@@ -88,6 +88,8 @@ for rel in ("sessions/full/kept.json", "sessions/full/exit.json", "sessions/full
     p = f"{d}/{rel}"
     if os.path.isfile(p):
         put("cell/" + rel, read(p))
+for p in sorted(glob.glob(f"{d}/kept_trees/*")):   # runner.sh save_trees: the other editable trees' KEEP diffs
+    put("cell/kept_trees/" + os.path.basename(p), read(p))
 rl = f"{d}/logs/runner.log"   # the node names only (the log itself can be large)
 out["nodes"] = sorted(set(re.findall(r"start on (\S+) job=", read(rl).decode(errors="replace")))) if os.path.isfile(rl) else []
 led = f"{S}/ledger.jsonl"
@@ -147,6 +149,16 @@ def build(run_dir, cell, got, rc):
     for src, dst in (("tree/config.json", "kept_arbor_config.json"), ("tree/outside.json", "outside.json")):
         if src in raw:
             files[dst] = text(dst, raw[src])
+    # the other editable trees (runner.sh save_trees, 2026-12-03): trees/trees.json says which path each patch is for
+    for k in sorted(raw):
+        if k.startswith("cell/kept_trees/"):
+            name = "trees/" + k.rsplit("/", 1)[1]
+            if name.endswith(".patch"):
+                p, dropped = filter_patch(raw[k].decode("utf-8", errors="replace"))
+                notes["patch_sections_dropped"] += [f"{name}:{x}" for x in dropped]
+                files[name] = text(name, p.encode())
+            else:
+                files[name] = raw[k]
     if "history/history.bundle" in raw:
         files["history.bundle"] = raw["history/history.bundle"]     # git's own format; the KEEP commits
     cp = got.get("checkpoint") or {}
@@ -159,6 +171,8 @@ def build(run_dir, cell, got, rc):
         # config are then a state Arbor did NOT keep (Muse Spark v1 c6, 2026-12-02: iteration 4's probe), never saved
         for n in ("tree.patch", "scratch.patch", "history.bundle", "kept_arbor_config.json", "outside.json"):
             files.pop(n, None)
+        for n in [n for n in files if n.startswith("trees/")]:
+            files.pop(n)
         notes["no_keeps"] = ("the campaign kept nothing (keeps 0): the kept tree is the image's tree with the record's "
                              "launch; the checkpoint's patch/config are a not-kept state and are not saved")
     files["keeps.json"] = (json.dumps({"kept": kept, "keeps": (ex or {}).get("keeps"), "bars": cp.get("bars"),
@@ -185,12 +199,14 @@ def build(run_dir, cell, got, rc):
     if got.get("errors"):
         notes["collect_errors"] = got["errors"]
     files["README.md"] = readme(run, cp, notes, "history.bundle" in files).encode()
-    for name in ("tree.patch", "scratch.patch"):   # a big text patch is kept, compressed (git apply <(gunzip -c ...))
+    for name in ["tree.patch", "scratch.patch"] + [n for n in files if n.startswith("trees/") and n.endswith(".patch")]:
+        # a big text patch is kept, compressed (git apply <(gunzip -c ...))
         if name in files and len(files[name]) > GZ_OVER:
             files[name + ".gz"] = gzip.compress(files.pop(name), mtime=0)
             notes.setdefault("compressed", []).append(name + ".gz")
     total, out = 0, {}
-    for name in sorted(files, key=lambda n: (not n.startswith("tree.patch"), n)):   # tree.patch first: it matters most
+    # tree.patch first, then the other trees' patches: they are the kept tree
+    for name in sorted(files, key=lambda n: (not n.startswith("tree.patch"), not n.startswith("trees/"), n)):
         data = files[name]
         if len(data) > MAX_FILE:
             notes["dropped"][name] = f"{len(data)} bytes > {MAX_FILE}"
@@ -262,6 +278,7 @@ def write(wt, run_id, cell, files, complete=False):
     if not d.exists():
         d.mkdir(parents=True)
         for name, data in files.items():
+            (d / name).parent.mkdir(parents=True, exist_ok=True)   # trees/<tree>.patch
             (d / name).write_bytes(data)
         return d, sorted(files)
     new = {n: b for n, b in files.items() if n != "manifest.json" and not (d / n).exists()}
@@ -275,6 +292,7 @@ def write(wt, run_id, cell, files, complete=False):
     man["completes"] = "manifest.json"
     new[f"manifest.{n}.json"] = (json.dumps(man, indent=2) + "\n").encode()
     for name, data in new.items():
+        (d / name).parent.mkdir(parents=True, exist_ok=True)
         (d / name).write_bytes(data)
     return d, sorted(new)
 

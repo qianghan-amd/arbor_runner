@@ -405,3 +405,34 @@ def test_gsm8k_needs_benchmark_lib_only_for_infx_lm_eval(tmp_path):
             rc = submit_ab_test.submit(req, "fake-test.yaml", be, tmp_path / "arbor", stage_only=True)
             shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
             assert getattr(be, "asked", []) == []     # not even asked: this tool does not need it
+
+
+def test_after_mode_stages_the_other_editable_trees(tmp_path):
+    # runner.sh save_trees (2026-12-03): a kept tree with aiter KEEPs carries trees/; an older export without it is refused
+    import gzip
+    import pytest
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    (tmp_path / "cluster").mkdir()
+    from arbor_ab import baseline as bl
+    rec = bl.load_latest("dsv41flash", "c1_p90")
+    kept = tmp_path / "kept"
+    (kept / "trees").mkdir(parents=True)
+    (kept / "tree.patch").write_text("diff --git a/x b/x\n")
+    (kept / "kept_arbor_config.json").write_text("{}")
+    (kept / "run.json").write_text(json.dumps({"image_digest": rec["fingerprint"]["image_digest"]}))
+    (kept / "keeps.json").write_text(json.dumps({"kept": {"trees": {"/sgl-workspace/aiter/aiter": "b394"}}}))
+    req = {"commit": sha, "mode": "after", "targets": [{"model": "dsv41flash", "target": "c1_p90", "kept_tree": str(kept)}]}
+    with pytest.raises(SystemExit, match="their edits were not saved"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    (kept / "trees" / "trees.json").write_text(json.dumps({"trees": [
+        {"path": "/sgl-workspace/aiter/aiter", "start": "27e7", "kept": "b394", "patch": "aiter.patch"}]}))
+    with pytest.raises(SystemExit, match=r"lists \['aiter.patch'\], not in trees/"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    (kept / "trees" / "aiter.patch.gz").write_bytes(gzip.compress(b"diff --git a/k b/k\n"))
+    rc = submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", stage_only=True)
+    try:
+        staged = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90" / "kept" / "trees"
+        assert (staged / "aiter.patch").read_bytes() == b"diff --git a/k b/k\n" and (staged / "trees.json").exists()
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)

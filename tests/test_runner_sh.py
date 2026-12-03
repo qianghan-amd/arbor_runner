@@ -289,7 +289,7 @@ def test_apply_kept_applies_the_saved_tree_and_the_kept_launch(tmp_path):
     stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
              'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
              'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
-    p, cell, log = run(tmp_path, stubs + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("apply_kept") +"\nmkdir -p $CELL_DIR/kept\n"
                        f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
                        "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
                        "apply_kept; echo rc=$?\n")
@@ -298,7 +298,7 @@ def test_apply_kept_applies_the_saved_tree_and_the_kept_launch(tmp_path):
     assert "kept tree applied" in p.stdout and "kept: launch from kept_arbor_config.json" in log
     # a patch from another base refuses before touching anything
     (cell / "kept" / "tree.patch").write_text(patch.replace("-A = 1", "-A = 9"))
-    p2, _, log2 = run(tmp_path, stubs + func("apply_kept") + "\napply_kept; echo rc=$?\n")
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("apply_kept") +"\napply_kept; echo rc=$?\n")
     assert "rc=1" in p2.stdout and "does not apply" in log2 and (ws / "mod.py").read_text() == "A = 2\n"
 
 
@@ -323,7 +323,7 @@ def test_apply_kept_starts_from_the_campaigns_root_commit(tmp_path):
     stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
              'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
              'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
-    body = (stubs + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+    body = (stubs + func("apply_kept_trees") + "\n" + func("apply_kept") +"\nmkdir -p $CELL_DIR/kept\n"
             f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
             "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
             f"echo '{{\"run_id\": \"r\", \"base_commit\": \"{root}\"}}' > $CELL_DIR/kept/run.json\n"
@@ -341,3 +341,65 @@ def test_apply_kept_starts_from_the_campaigns_root_commit(tmp_path):
 def test_runner_refuses_gsm8k_on_infx_layout_only_for_infx_lm_eval():
     line = re.search(r'^\s*if \[ "\$INFX_LAYOUT" = infx \] && .*$', RUNNER, re.M).group(0)
     assert '"${GSM8K_TOOL:-}" = infx_lm_eval' in line
+
+
+def test_save_trees_keeps_the_diff_of_every_moved_editable_tree(tmp_path):
+    # Muse Spark c1 24 h (2026-12-02): its KEEPs changed /sgl-workspace/aiter, which nothing saved; the container went
+    g = lambda repo, *a: subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+    trees = {}
+    for name in ("aiter", "flydsl"):
+        repo = tmp_path / name
+        repo.mkdir()
+        g(repo, "init", "-q")
+        (repo / "k.py").write_bytes(b"A = 1\n")
+        g(repo, "add", "-A")
+        g(repo, "commit", "-q", "-m", "start")
+        trees[name] = [repo.as_posix(), g(repo, "rev-parse", "HEAD")]
+    aiter = tmp_path / "aiter"
+    (aiter / "k.py").write_bytes(b"A = 2\n")
+    g(aiter, "commit", "-q", "-am", "keep")
+    kept_aiter = g(aiter, "rev-parse", "HEAD")
+    s = tmp_path / "cell" / "sessions" / "full"
+    s.mkdir(parents=True)
+    (s / "trees.json").write_text(json.dumps({"trees": {p: c for p, c in trees.values()}}))
+    (s / "kept.json").write_text(json.dumps({"trees": {trees["aiter"][0]: kept_aiter, trees["flydsl"][0]: trees["flydsl"][1]}}))
+    stubs = f'PY="{sys.executable.replace(os.sep, "/")}"\nin_c() {{ bash -c "$1"; }}\n'
+    p, cell, log = run(tmp_path, stubs + func("save_trees") + "\nsave_trees; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    patches = sorted(x.name for x in (cell / "kept_trees").glob("*.patch"))
+    assert len(patches) == 1 and "aiter" in patches[0]                      # flydsl did not move: no patch
+    assert "+A = 2" in (cell / "kept_trees" / patches[0]).read_text()
+    rows = json.loads((cell / "kept_trees" / "trees.json").read_text())["trees"]
+    assert {r["path"].rsplit("/", 1)[-1]: r["kept"] == r["start"] for r in rows} == {"aiter": False, "flydsl": True}
+    assert "other editable trees: 1 moved" in log
+    # no trees.json: nothing to do
+    shutil.rmtree(cell / "kept_trees")
+    (s / "trees.json").unlink()
+    p2, _, log2 = run(tmp_path, stubs + func("save_trees") + "\nsave_trees; echo rc=$?\n")
+    assert "rc=0" in p2.stdout and "no other editable trees" in log2
+
+
+def test_apply_kept_trees_applies_each_tree_patch_at_its_repository_top(tmp_path):
+    # the aiter tree is a subdirectory (/sgl-workspace/aiter/aiter) of its repository; its patch has paths from the top
+    g = lambda repo, *a: subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+    repo = tmp_path / "aiter"
+    (repo / "aiter").mkdir(parents=True)
+    g(repo, "init", "-q")
+    (repo / "aiter" / "k.py").write_bytes(b"A = 1\n")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "image")
+    patch = "diff --git a/aiter/k.py b/aiter/k.py\n--- a/aiter/k.py\n+++ b/aiter/k.py\n@@ -1 +1 @@\n-A = 1\n+A = 2\n"
+    t = tmp_path / "cell" / "kept" / "trees"
+    t.mkdir(parents=True)
+    (t / "aiter.patch").write_bytes(patch.encode())
+    (t / "trees.json").write_text(json.dumps({"trees": [
+        {"path": (repo / "aiter").as_posix(), "start": "1", "kept": "2", "patch": "aiter.patch"},
+        {"path": "/opt/flydsl", "start": "3", "kept": "3", "patch": None}]}, indent=1))
+    stubs = 'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert (repo / "aiter" / "k.py").read_text() == "A = 2\n" and "trees/aiter.patch applied" in log
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees; echo rc=$?\n")   # again: refused
+    assert "rc=1" in p2.stdout and "does not apply" in log2
