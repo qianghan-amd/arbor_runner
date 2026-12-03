@@ -316,8 +316,11 @@ compare with the Crusoe ceiling.
 
 This project uses `amd-burst-qos` (account `amd-hyperloom`) by default on Crusoe. meta64 needs no QOS: its partition
 `meta64` allows 5 days, and `interactive` allows 1 day (`backend_options: { partition: interactive }`). A burst job can be cancelled at any time when
-other work needs the node ("preempted"). If that happens, run the whole request again. Do not resume it: a new job can
-land on another node, and then before and after would not be on the same node.
+other work needs the node ("preempted"). A resubmitted job (poll_status.py --resubmit-preempted, or the cluster-side
+watcher) resumes the cell from Arbor's latest checkpoint when it broke in or after its campaign. Request `resume: any`
+(default) goes on on any node: on another node the BEFORE is measured again there and the report marks the cell
+"crossed nodes" (its campaign's bars were measured on the first node). `resume: same_node` waits for its node;
+`resume: never` starts over. `resume_time: budget` gives the campaign back the time the break took.
 
 ## When something goes wrong
 

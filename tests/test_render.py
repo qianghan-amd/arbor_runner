@@ -152,3 +152,12 @@ def test_agent_model_is_pinned_in_the_arbor_config():
     args = (r, "20261203-000000_a95813cd_t", "a95813cd", "/w/c", "ab_c", 1440)
     assert render.arbor_config(*args, agent_model="claude-opus-5-5")["agent_model"] == "claude-opus-5-5"
     assert "agent_model" not in render.arbor_config(*args)
+
+
+def test_resume_defaults_to_any_and_wall():
+    # Qiang 2026-12-03: the default may change node (resume any); the time a break takes is not given back (wall)
+    r = baseline.load_latest("dsv41flash", "c1_p90")
+    args = (r, "20261203-000000_a95813cd_t", "a95813cd", "full", "/w/c", "ab_c", 1440, SITE, "/w/a.tar", "ab" * 32)
+    e = render.cell_env(*args)
+    assert (e["RESUME"], e["RESUME_TIME"]) == ("any", "wall")
+    assert render.cell_env(*args, resume="same_node", resume_time="budget")["RESUME"] == "same_node"

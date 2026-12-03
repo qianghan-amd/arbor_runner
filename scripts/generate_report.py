@@ -42,6 +42,21 @@ def campaign_warnings(cell_dir, ex):
     return warn
 
 
+def resumed_rows(model, target, d):
+    """One row per resume of the cell (runner.sh resume_or_start_over writes attempts/<n>/resume.json): where it broke,
+    where it went on, and whether the campaign crossed nodes (its bars are then the first node's)."""
+    rows = []
+    for p in sorted(d.glob("attempts/*/resume.json"), key=lambda p: int(p.parent.name)):
+        r = read_json(p)
+        where = ("CROSSED NODES: BEFORE measured again on the new node; the campaign's bars are the first node's"
+                 if r.get("crossed_nodes") else "same node: BEFORE and bars kept")
+        rows.append((model, target, f"resumed (attempt {r.get('attempt')})",
+                     f"broke in {r.get('broken_phase')} on {r.get('from_node')} (last Arbor heartbeat "
+                     f"{r.get('last_heartbeat')}); resumed {r.get('resumed_at')} on {r.get('to_node')} from Arbor checkpoint "
+                     f"{r.get('checkpoint')}; {where}; resume {r.get('resume')}, resume_time {r.get('resume_time')}"))
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-dir", type=Path, required=True)
@@ -55,6 +70,7 @@ def main():
     for cell in rc["cells"]:
         model, target = cell["model"], cell["target"]
         d = args.run_dir / f"{model}__{target}"
+        rows += resumed_rows(model, target, d)
         # the record the cell ran from (written by submit since 2026-11-21; a CI draft is not in baselines/)
         record = (read_json(d / "baseline_record.json")
                   or baseline.load(baseline.cell_dir(model, target) / f"{cell['epoch_id']}.json"))

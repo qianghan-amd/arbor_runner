@@ -381,7 +381,7 @@ class Slurm(Backend):
         if opts.get("nodelist"):   # a node of one's choice (a test on a given node's cache, or the node of an earlier run)
             lines.append(f"#SBATCH --nodelist={opts['nodelist']}")
         # --requeue: a preempted job goes back to the queue (where the QOS allows it) instead of ending; the runner
-        # then starts the cell over (runner.sh start_over). Crusoe burst preempted every run > 20 min on 2026-11-24.
+        # then resumes the cell or starts it over (runner.sh resume_or_start_over). Crusoe burst preempted every run > 20 min on 2026-11-24.
         lines += ["#SBATCH --nodes=1", "#SBATCH --exclusive", "#SBATCH --requeue", f"#SBATCH --time={slurm_time(minutes)}",
                   f"#SBATCH --output={cell_dir}/logs/slurm-%j.out",
                   # Spur does not merge stderr into --output: without --error it goes to $HOME/spur-<job>.out
@@ -418,7 +418,9 @@ class Slurm(Backend):
             print(f"hold job {j}: {len(cells)} cell(s) dropped for {node} ({r['left']} min left); its agent starts "
                   "them within 20 s", flush=True)
             return [got["job_id"] for got in r["ids"]], None
-        script = "".join(f"sbatch --parsable {c['remote_dir']}/job.sbatch || echo FAILED\n" for c in cells)
+        # sbatch_extra: e.g. --nodelist=<node> for a resume same_node resubmit (poll_status.py resubmit_preempted)
+        script = "".join(f"sbatch --parsable {c.get('sbatch_extra') or ''} {c['remote_dir']}/job.sbatch || echo FAILED\n"
+                         for c in cells)
         p = remote.run_bash(self.host, script)
         out = p.stdout.decode(errors="replace").split()
         ids = [None if (t == "FAILED") else t.split(";")[0] for t in out][:len(cells)]

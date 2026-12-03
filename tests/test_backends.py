@@ -488,3 +488,37 @@ def test_two_kept_trees_and_the_record_launch(tmp_path):
     import pytest
     with pytest.raises(SystemExit, match="different roots"):
         submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+
+
+def test_resubmit_preempted_resume_same_node_goes_back_to_its_node(tmp_path):
+    class Fake:
+        def __init__(self):
+            self.cells = []
+
+        def submit(self, cells):
+            self.cells += cells
+            return ["new1"], None
+    rc = {"resume": "same_node", "cells": [{"cell": "a", "job_id": "1"}]}
+    b = Fake()
+    notes = poll_status.resubmit_preempted(tmp_path, rc, b, [{"raw": "PREEMPTED", "node": "crsuse2-m2m-v3-036"}])
+    assert b.cells[0]["sbatch_extra"] == "--nodelist=crsuse2-m2m-v3-036" and "on crsuse2-m2m-v3-036" in notes["a"]
+    rc2 = {"cells": [{"cell": "a", "job_id": "1"}]}                       # default resume any: anywhere
+    b2 = Fake()
+    poll_status.resubmit_preempted(tmp_path, rc2, b2, [{"raw": "PREEMPTED", "node": "n1"}])
+    assert "sbatch_extra" not in b2.cells[0]
+
+
+def test_resume_keys_reach_the_cell(tmp_path):
+    import pytest
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    req = {"commit": sha, "mode": "baseline", "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}
+    with pytest.raises(SystemExit, match="resume: any | same_node | never"):
+        submit_ab_test.submit({**req, "resume": "maybe"}, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    rc = submit_ab_test.submit({**req, "resume": "same_node", "resume_time": "budget"}, "fake-test.yaml", fake,
+                               tmp_path / "arbor", dry_run=True)
+    try:
+        env = (REPO_ROOT / "runs" / rc["run_id"] / "dsv41flash__c1_p90" / "cell.env").read_text()
+        assert "RESUME=same_node" in env and "RESUME_TIME=budget" in env and rc["resume"] == "same_node"
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)

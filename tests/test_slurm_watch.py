@@ -158,3 +158,21 @@ def test_refused_sbatch_is_retried_and_queued_cells_wait_for_two_free_slots(tmp_
     assert third["j1"] == ["903", "0"]
     # j2 saw the same 2 free slots in this pass (the stub's count does not grow): in the real queue j1 now uses one
     assert third["j2"] in (["queued", "0"], ["904", "0"])
+
+
+def test_watch_sends_a_resume_same_node_cell_back_to_its_node(tmp_path):
+    # runner.sh resume_or_start_over (2026-12-03): resume same_node keeps the BEFORE only on the node it ran on, so the
+    # resubmit asks for that node (--nodelist) instead of any node with the failed one excluded
+    t = tmp_path
+    k = cell(t, "killed", "campaign", node="crsuse2-m2m-v3-036")
+    (k / "cell.env").write_text("MODE=full\nRESUME=same_node\n")
+    (t / "sa_105").write_text("NODE_FAIL")
+    a = cell(t, "anynode", "campaign")
+    (a / "cell.env").write_text("MODE=full\nRESUME=any\n")
+    (t / "sa_106").write_text("CANCELLED by 0")
+    (t / "w").mkdir()
+    (t / "w" / "items").write_text(f"{k.as_posix()} 105 0\n{a.as_posix()} 106 0\n")
+    once(t); once(t)
+    calls = (t / "calls").read_text()
+    assert f"--nodelist=crsuse2-m2m-v3-036 {k.as_posix()}/job.sbatch" in calls
+    assert "--exclude" not in [l for l in calls.splitlines() if "killed" in l][0]

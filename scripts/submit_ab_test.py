@@ -226,6 +226,9 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
     gsm8k_tool = req.get("gsm8k_tool")   # another GSM8K tool than the record's; mode accept: infx_eval (the CI's eval)
     if gsm8k_tool not in (None, "sglang_few_shot", "infx_lm_eval", "infx_eval"):
         sys.exit(f"gsm8k_tool: sglang_few_shot, infx_lm_eval or infx_eval, not {gsm8k_tool!r}")
+    resume, resume_time = req.get("resume", "any"), req.get("resume_time", "wall")
+    if resume not in ("any", "same_node", "never") or resume_time not in ("wall", "budget"):
+        sys.exit(f"resume: any | same_node | never (got {resume!r}); resume_time: wall | budget (got {resume_time!r})")
     if mode == "accept" and skip_gsm8k:
         sys.exit("mode accept is GSM8K with real acceptance: it needs `gsm8k: true`")
     if render.check_objective(req.get("objective")):
@@ -306,7 +309,8 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         env = render.cell_env(r, run_id, commit, mode, rcdir, container, minutes, site, f"{remote_run}/arbor.tar", tar_sha,
                               weights_path=t.get("weights_path"), skip_gsm8k=skip_gsm8k,
                               arbor_launcher=not req.get("arbor_standalone"), objective=req.get("objective"),
-                              bench=bench, max_attempts=max_attempts, gsm8k_tool=gsm8k_tool)
+                              bench=bench, max_attempts=max_attempts, gsm8k_tool=gsm8k_tool,
+                              resume=resume, resume_time=resume_time)
         write(cdir / "cell.env", render.env_file(env))
         if t.get("kept_tree"):   # staged with the cell: runner.sh apply_kept (prepare) applies it in the container
             trees = kept_list(t)
@@ -339,7 +343,8 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                   "gateway_configured": bool(site.get("gateway_env")), "reference": req.get("reference"),
                   "exclude_nodes": list(req.get("exclude_nodes") or []), "backend_options": req.get("backend_options"),
                   "skip_gsm8k": skip_gsm8k, "ci_run": req.get("ci_run"),
-                  "objective": req.get("objective"), "goal": req.get("goal"), "agent_model": req.get("agent_model"), "bench": bench,
+                  "objective": req.get("objective"), "goal": req.get("goal"), "agent_model": req.get("agent_model"), "resume": resume, "resume_time": resume_time,
+                  "bench": bench,
                   "site_name": getattr(backend, "site_name", None), "gpu_type": getattr(backend, "gpu_type", None),
                   "cells": cells, "submitted": False}
     rc_path = run_dir / "run_config.json"

@@ -12,7 +12,8 @@
 # - job over (sacct) in failed:fetch / failed:prepare: a node fault (no docker, broken containerd: v3-179, v3-202,
 #   v3-194): sbatch again with that node excluded
 # - job over with the runner still in a phase (killed, preempted without requeue, node lost): sbatch again; the runner
-#   starts the cell over (runner.sh start_over)
+#   resumes the cell from its Arbor checkpoint or starts it over (runner.sh resume_or_start_over); a cell whose
+#   request says resume same_node goes back to its node (--nodelist, waiting for it), not away from it
 # - done, cancelled (by our cancel or a person's scancel), timeout, any other failure: stop watching it (a campaign or
 #   runner failure needs a person)
 # A job must look over on two passes in a row before the watcher acts. At most MAX_RESUB resubmits per cell. PENDING for QOS limits, priority or resources is waiting: never acted on.
@@ -41,11 +42,17 @@ lock() {   # 0 = this copy is the one that acts
 }
 
 submit() {   # submit <cell dir>: prints the new job id; 2 = sbatch refused (e.g. the QOS submit limit: retried next pass)
-    local d=$1 ex id
+    local d=$1 ex id where
     # sbatch's --exclude replaces the script's: give both lists
     ex=$( { grep -m1 '^#SBATCH --exclude=' "$d/job.sbatch" | cut -d= -f2 | tr ',' '\n'; cat "$d/watch_exclude" 2>/dev/null; } \
           | grep . | sort -u | paste -sd, )
-    id=$(sbatch --parsable ${ex:+--exclude=$ex} "$d/job.sbatch" </dev/null 2>>"$W/watch.log") \
+    where=${ex:+--exclude=$ex}
+    # resume same_node (cell.env RESUME): back to the node the cell ran on (waiting for it), once it has run somewhere
+    if grep -qx 'RESUME=same_node' "$d/cell.env" 2>/dev/null; then
+        local node; node=$(grep -o 'start on [^ ]*' "$d/logs/runner.log" 2>/dev/null | tail -1 | cut -d' ' -f3)
+        [ -n "$node" ] && where="--nodelist=$node"
+    fi
+    id=$(sbatch --parsable $where "$d/job.sbatch" </dev/null 2>>"$W/watch.log") \
         || { wlog "$d: sbatch refused: retry next pass"; return 2; }
     id=${id%%;*}
     echo "$(date -u +%FT%TZ) $id" >> "$d/watch_jobs"; echo "$id"
