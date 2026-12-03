@@ -1,0 +1,11 @@
+# arbor-continuous smoke 2 (2026-12-03): mode baseline (one 3600 s AgentX) on the c58 TP4 hicache CI point
+# (recipe-built record, InferenceX 1e6dd5bc client). Hold 374644 node2 v3-128.
+commit: a95813cd2190d00d7e93d75dc2da7a59bbe610b6
+mode: baseline
+gsm8k: false
+targets:
+- model: muse_spark
+  target: c58_tput
+  record: runs/requests/continuous/muse_spark-c58_tput.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}

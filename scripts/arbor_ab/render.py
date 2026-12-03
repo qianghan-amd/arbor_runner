@@ -71,10 +71,11 @@ def check_objective(objective):
     return "objective: a metric name (text), or {metric, bar_pct, guards}"
 
 
-def arbor_config(record, run_id, commit, cell_dir, container, minutes, objective=None, goal=None):
+def arbor_config(record, run_id, commit, cell_dir, container, minutes, objective=None, goal=None, agent_model=None):
     """The Arbor campaign config (stock packs/agentx of the commit under test; keys per docs/reference.md).
     objective: the request's (text: passed as --opt-objective, see cell_env; structured: written as opt_objective,
-    arbor/objective.py). goal: the request's sentence for Arbor's agents; else one from the target."""
+    arbor/objective.py). goal: the request's sentence for Arbor's agents; else one from the target. agent_model: the
+    model Arbor's agents run on (config `agent_model`, Arbor arbor/prompts.py agent_model(); None: the CLI's default)."""
     h, lau = record["host"], record["launch"]
     env = {k: str(v) for k, v in (h.get("server_env") or {}).items()}
     env["INFMAX_CONTAINER_WORKSPACE"] = INFX_IN_CONTAINER
@@ -113,6 +114,7 @@ def arbor_config(record, run_id, commit, cell_dir, container, minutes, objective
         "time_budget_minutes": minutes,
         "review_gate": False,
         **({"opt_objective": objective} if isinstance(objective, dict) else {}),
+        **({"agent_model": agent_model} if agent_model else {}),
     }
 
 

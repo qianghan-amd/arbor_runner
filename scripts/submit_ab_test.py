@@ -274,7 +274,9 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,
                                                                             objective=req.get("objective"),
-                                                                            goal=req.get("goal")), indent=2) + "\n")
+                                                                            goal=req.get("goal"),
+                                                                            agent_model=req.get("agent_model")),
+                                     indent=2) + "\n")
         wall = render.job_minutes(mode, minutes, r, bench)
         jname, jtext = backend.job_script(rcdir, f"ab-{cell}"[:40], wall, exclude=tuple(req.get("exclude_nodes") or ()),
                                           options=req.get("backend_options"))
@@ -292,7 +294,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                   "gateway_configured": bool(site.get("gateway_env")), "reference": req.get("reference"),
                   "exclude_nodes": list(req.get("exclude_nodes") or []), "backend_options": req.get("backend_options"),
                   "skip_gsm8k": skip_gsm8k, "ci_run": req.get("ci_run"),
-                  "objective": req.get("objective"), "goal": req.get("goal"), "bench": bench,
+                  "objective": req.get("objective"), "goal": req.get("goal"), "agent_model": req.get("agent_model"), "bench": bench,
                   "site_name": getattr(backend, "site_name", None), "gpu_type": getattr(backend, "gpu_type", None),
                   "cells": cells, "submitted": False}
     rc_path = run_dir / "run_config.json"

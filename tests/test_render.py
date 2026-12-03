@@ -144,3 +144,11 @@ def test_accept_mode_uses_the_ci_eval_and_its_own_wall_time():
     assert render.cell_env(r, *args[1:3], "full", *args[4:])["GSM8K_TOOL"] == r["launch"]["gsm8k"]["tool"]
     assert render.job_minutes("accept", 0, r) == 60 + 30 + 40 + 90 + 20
     assert "accept" in render.MODES and "accept" not in render.CAMPAIGN_MODES
+
+
+def test_agent_model_is_pinned_in_the_arbor_config():
+    # arbor-continuous (Qiang 2026-12-03): Arbor's agents on Opus 5.5 (Arbor a95813cd: config `agent_model`)
+    r = baseline.load_latest("dsv41flash", "c1_p90")
+    args = (r, "20261203-000000_a95813cd_t", "a95813cd", "/w/c", "ab_c", 1440)
+    assert render.arbor_config(*args, agent_model="claude-opus-5-5")["agent_model"] == "claude-opus-5-5"
+    assert "agent_model" not in render.arbor_config(*args)

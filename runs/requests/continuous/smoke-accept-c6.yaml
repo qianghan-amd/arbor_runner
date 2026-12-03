@@ -1,0 +1,11 @@
+# arbor-continuous smoke 1 (2026-12-03): mode accept on the pristine c6 TP8 CI point (recipe-built record,
+# InferenceX 1e6dd5bc client): the CI eval (infx.bench eval, lm-eval GSM8K) with real acceptance. Hold 374644 node0 v3-207.
+commit: a95813cd2190d00d7e93d75dc2da7a59bbe610b6
+mode: accept
+gsm8k: true
+targets:
+- model: muse_spark
+  target: c6_p90
+  record: runs/requests/continuous/muse_spark-c6_p90.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}
