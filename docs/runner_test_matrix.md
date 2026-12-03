@@ -141,6 +141,11 @@ use): c16 kept tree rebuilt on v3-036 (run 20261202-211813): GSM8K **0.948**, tp
 11662. Both real acceptance (no SGLANG_SIMULATE_ACC_*), both >= 0.94. Needed two fixes: submit takes tree.patch.gz (f9c6243),
 apply_kept starts from Arbor's root commit (fb31fcb). c1 kept tree not rebuildable: its aiter edits were not saved.
 
+**Muse Spark c1 24 h kept tree rebuilt with its aiter side** (12-03, hold 374644 node1 v3-036; runs/continuous/c1-rebuild):
+SGLang patch + the agent's own aiter diffs (KEEP 22, KEEP 25's re-landed iteration 24). Rebuilt after (run 20261203-180709):
+e2e_norm P90 68.50 vs the campaign's after 68.36 (+0.2 %), GSM8K **0.948**; pristine (20261203-180732) P90 62.87, GSM8K
+**0.949**. Same node: P90 +9.0 %, tput/GPU +14.2 %, no accuracy cost. Fix on the way: apply_kept_trees parses JSON.
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 

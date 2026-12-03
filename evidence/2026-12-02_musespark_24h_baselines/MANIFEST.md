@@ -250,4 +250,75 @@ Left on NFS (under the path above):
 
 - `after/server.log` (3939347 bytes): server log (skipped)
 
-Total: 3987760 bytes of run files.
+## 20261203-180709_619dd4ce_c1rb-after
+
+NFS: `/shared_nfs/qiangh/arbor_ab/runs/20261203-180709_619dd4ce_c1rb-after/muse_spark__c1_p90/`
+
+Hold step: node crsuse2-m2m-v3-036, start 2026-12-03T18:12:04Z, exit 0
+
+| file | bytes | sha256 |
+|---|---|---|
+| `_left_out.json` | 194 | `7e44effae14bcd8dbe639a057da8e76d2db0e3669325b2fae9c8e40e045721a6` |
+| `after/agg.json` | 5303 | `883288526c8f5707b0a068d1f52279b4eb222ab4365e5e6da881088680bdedbd` |
+| `after/agg_musespark_sglang_agentx_conc1.json` | 5303 | `883288526c8f5707b0a068d1f52279b4eb222ab4365e5e6da881088680bdedbd` |
+| `after/bench.env` | 813 | `ec5f54b1366bc17b4c61e45c990d8416870f2cab225b8702793528e1e0345612` |
+| `after/bench_output.json` | 616 | `2f66329d594abb01ef2e04c2d05b5c91f23712cc11bb83ce66369874fa5457e6` |
+| `after/cmdline.txt` | 610 | `51e6f5a9f9501be5a43ecda8c2a28531c134a1eec4226990d221de9aba6ebd2b` |
+| `after/gsm8k.log` | 19257 | `95465fb6831596939f0b65d243a46b8fdea13dbb22f2e5340def1b1f604c67af` |
+| `after/launch.json` | 4489 | `52cb15280c01e69ab72f49e871dc10062c2eb04d97ae46bc807748742362cf36` |
+| `after/phase.json` | 323 | `f7c503f4cd54060cf4ce46bf97244492ac647482fc6dbdec6aa66121f57fcff3` |
+| `after/tree.txt` | 53 | `754ee2f6856eb67c28401c6f19379765ea8fd709efd9c05c79bb2e1d165f8c01` |
+| `arbor_config.json` | 2839 | `8aff6beb707433fe3f7155c4fd63ae6e471e108cf2b752119001df1eca3d302a` |
+| `baseline_record.json` | 12196 | `8f4154e688d79c150e6a16778ac04a715e96ab68a6c02e14a017daa9c027c529` |
+| `cell.env` | 1798 | `dd7ddd479588b243856b523d6321c587d40d13cf85ebcd93d0977875422bb326` |
+| `hold_exit` | 2 | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `hold_node` | 19 | `5dddd39f01d969f6ce4cecc44b4ca73c33c3a52cf05eba74a28865771cc59127` |
+| `hold_start` | 21 | `215829f7609b3d6c12ae9b170b6c676e92be20e9e4b4ea35c330d38bfcfadf9e` |
+| `kept/keeps.json` | 784 | `b871b5096b56bf0c98c53185df639c100fd7fd8a43d843ccf0b72c47aa6b8b99` |
+| `kept/kept_arbor_config.json` | 1398 | `7d81a4aeab5317094abb0484f215d6b2a2f3323abfb942d24a7b14ea4b88cf29` |
+| `kept/run.json` | 769 | `ecca326b01be3d5bab74453698ff6a9e1812c73ed5b85c71e7cb955d471c53a2` |
+| `kept/tree.patch.gz` | 588680 | `3d26f0b576c19d7fb6b4be65e4eb6fe7ff52bfbfd41bb21e3bdd1a653ba9d7cd` |
+| `kept/trees/aiter_iter22.patch` | 7193 | `8721358171b9c9cb437112a257fc66688e81bfd03b70752729c59258e2fb2609` |
+| `kept/trees/aiter_iter24.patch` | 3700 | `d389c54b2bb5dae4c496cee1aaa513ed03f8756947131114ecf2dc0b72a724b1` |
+| `kept/trees/trees.json` | 571 | `32e52130f75f78d59be9e9f16888b058d46b6c82c669580d60907b88f577d51f` |
+| `logs/runner.log` | 2625 | `59cedbdf136a49a4c0da459bf5cdaafe91168b86199943588df7789f10721766` |
+| `state` | 5 | `d117fa006ba9208500b2930ce69cbde436c647afa917cb7396a9bc9111a46dd2` |
+| `weights.json` | 636 | `8a604686af2d3f5fe877c04e5336cb831033d1a678404c937b13b07eecaf04a2` |
+
+Left on NFS (under the path above):
+
+- `after/server.log` (2681238 bytes): server log (skipped)
+
+## 20261203-180732_619dd4ce_c1rb-pristine
+
+NFS: `/shared_nfs/qiangh/arbor_ab/runs/20261203-180732_619dd4ce_c1rb-pristine/muse_spark__c1_p90/`
+
+Hold step: node crsuse2-m2m-v3-036, start 2026-12-03T19:21:20Z, exit 0
+
+| file | bytes | sha256 |
+|---|---|---|
+| `_left_out.json` | 198 | `6ba60d294eac6378b899b66e3855ed644193615fc97d3c197207af6a56e601f5` |
+| `arbor_config.json` | 2848 | `811870ef82fc18ef97b2522d055e6aff6e4b255edca35fb91fea8953d3e05a22` |
+| `baseline_record.json` | 12196 | `8f4154e688d79c150e6a16778ac04a715e96ab68a6c02e14a017daa9c027c529` |
+| `before/agg.json` | 5300 | `19ceef4efdc6f5177b892aab05b50bbd31de1c1794c86bb1a8ec56141e1c23b3` |
+| `before/agg_musespark_sglang_agentx_conc1.json` | 5300 | `19ceef4efdc6f5177b892aab05b50bbd31de1c1794c86bb1a8ec56141e1c23b3` |
+| `before/bench.env` | 813 | `ec5f54b1366bc17b4c61e45c990d8416870f2cab225b8702793528e1e0345612` |
+| `before/bench_output.json` | 617 | `f6dd043b6ebbe2dd39b0d0f3b8f02200fd74ddbea90a87f8de7727edd8aa9bfe` |
+| `before/cmdline.txt` | 610 | `51e6f5a9f9501be5a43ecda8c2a28531c134a1eec4226990d221de9aba6ebd2b` |
+| `before/gsm8k.log` | 18466 | `bc604916db4d74152519ca7f217c42476fef421ac0602d12f8ff419419618efe` |
+| `before/launch.json` | 2984 | `96153bf34fb27b8dd3dba3f5a2a6f1e96431c93ef7ff3ae0022e37b432328c9e` |
+| `before/phase.json` | 366 | `47e649850fd6b22f28e1d83301eb2cf68ab47ac1646d045b5a5a07e88294994e` |
+| `before/tree.txt` | 209 | `ac7f338d4cbd68553fd9ab58bea16dcd43ad25b9ddc00cb0c7c39743cef5ac2d` |
+| `cell.env` | 1810 | `82203fd8a5c60266242c39bd4a3a3c729ea7fec92d158474facc0bd9cbaccd68` |
+| `hold_exit` | 2 | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `hold_node` | 19 | `5dddd39f01d969f6ce4cecc44b4ca73c33c3a52cf05eba74a28865771cc59127` |
+| `hold_start` | 21 | `3c8e0941c08005256d95c3f61f9cdf951f538d6d0dcb5a8d4ee2517b752f1a33` |
+| `logs/runner.log` | 2329 | `70a9391b7da51e0e4b7a525ce090377e026aa82661641856bd72716f2534ca02` |
+| `state` | 5 | `d117fa006ba9208500b2930ce69cbde436c647afa917cb7396a9bc9111a46dd2` |
+| `weights.json` | 636 | `8a604686af2d3f5fe877c04e5336cb831033d1a678404c937b13b07eecaf04a2` |
+
+Left on NFS (under the path above):
+
+- `before/server.log` (2616554 bytes): server log (skipped)
+
+Total: 4702686 bytes of run files.

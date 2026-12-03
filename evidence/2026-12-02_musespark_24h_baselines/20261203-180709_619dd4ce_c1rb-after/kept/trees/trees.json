@@ -1,0 +1,18 @@
+{
+ "trees": [
+  {
+   "path": "/sgl-workspace/aiter/aiter",
+   "start": "27e77606fdc7d00d0da11fd80ceac79bb0474f2c",
+   "kept": "b3948a0f833743ae19d5b7e0f4f9c91838391193",
+   "patch": "aiter_iter22.patch",
+   "from": "KEEP 22 (scratch eval/swa_verify/iter22_aiter.diff)"
+  },
+  {
+   "path": "/sgl-workspace/aiter/aiter",
+   "start": "27e77606fdc7d00d0da11fd80ceac79bb0474f2c",
+   "kept": "b3948a0f833743ae19d5b7e0f4f9c91838391193",
+   "patch": "aiter_iter24.patch",
+   "from": "KEEP 25 re-landed iteration 24 (sessions/full/iter_24/verify_pack/iter24_aiter.diff)"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+[runner] 2026-12-03T19:21:20Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261203-180732_619dd4ce_c1rb-pristine_muse_spark__c1_p90 on crsuse2-m2m-v3-036
+[runner] 2026-12-03T19:21:20Z fetch: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-03T19:21:22Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-03T19:21:22Z fetch: done
+[runner] 2026-12-03T19:21:22Z prepare: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-03T19:21:22Z other container on this node (not ours, not touched): qh_cv1 lmsysorg/sglang-rocm:muse-spark-open-mi355-1106
+[runner] 2026-12-03T19:21:22Z highest GPU VRAM% before start: 0
+[runner] 2026-12-03T19:21:22Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-03T19:21:57Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261203-180732_619dd4ce_c1rb-pristine/muse_spark__c1_p90/arbor (local commit ca42b58b3603da78eccd13386185189e0be54001 in Arbor's own records)
+[runner] 2026-12-03T19:22:14Z submodule utils/aiperf @ 754356e9a3 extracted
+[runner] 2026-12-03T19:22:14Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261203-180732_619dd4ce_c1rb-pristine/muse_spark__c1_p90/infx (layout lib)
+corpus offline load ok: 393
+[runner] 2026-12-03T19:23:57Z prepare: done
+[runner] 2026-12-03T19:23:57Z before: start on crsuse2-m2m-v3-036 job=374644
+[serve_cmd] pristine (no workspace config) launch: sglang, 29 flag words, 27 env vars
+[runner] 2026-12-03T19:27:21Z before: healthy after 203 s
+[runner] 2026-12-03T20:30:07Z before: AgentX (concurrency 1) rc=0 after 3766 s
+[runner] AgentX status=ok total_throughput_per_gpu=2638.01049 e2e_norm_intvty_p90=62.86743 requests=410/421
+[runner] 2026-12-03T20:31:10Z before: GSM8K (1319) after 63 s: Accuracy: 0.949 
+[runner] 2026-12-03T20:31:20Z before: server stopped, GPUs free (5 s)
+[runner] 2026-12-03T20:31:20Z before: done
+[runner] 2026-12-03T20:31:20Z cell muse_spark__c1_p90: all phases done
+[runner] 2026-12-03T20:31:22Z container ab_20261203-180732_muse_spark_c1_p90 removed

@@ -1,0 +1,14 @@
+{
+  "phase": "after",
+  "started_at": "2026-12-03T18:13:52Z",
+  "ended_at": "2026-12-03T19:21:18Z",
+  "tree": "6512aaf46d5d59ae4c60040130f3100a12fd62e8 kept launch",
+  "launch_from": "kept",
+  "node": "crsuse2-m2m-v3-036",
+  "job": "374644",
+  "duration_s": 3600,
+  "gsm8k_questions": 1319,
+  "concurrencies": [
+    1
+  ]
+}

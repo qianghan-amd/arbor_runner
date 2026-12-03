@@ -9,7 +9,7 @@ run directories, the kept-trees branch and the runner logs (sources in section 6
 | Code name | Target | Before | After | Change | GSM8K (real acceptance) | Kept tree |
 |---|---|---|---|---|---|---|
 | `abbase-musespark-c16` | c16 total throughput (high conc) | 11,590 tok/s/GPU | **14,003 tok/s/GPU** | **+20.8 %** | **0.948** (pristine 0.948) | rebuilt and verified (+0.6 % vs after) |
-| `abbase-musespark-c1` | c1 e2e_norm interactivity p90 (low conc) | 65.46 tok/s/user | **68.36 tok/s/user** | **+4.4 %** | in progress (see 5.2) | aiter edits not saved; rebuild from iteration diffs in progress |
+| `abbase-musespark-c1` | c1 e2e_norm interactivity p90 (low conc) | 65.46 tok/s/user | **68.36 tok/s/user** | **+4.4 %** | **0.948** (pristine 0.949) | rebuilt incl. aiter and verified (P90 68.50 vs after 68.36) |
 
 Both: one 24 h Arbor campaign (1440 min), before and after on the same node, 3600 s AgentX replay each, real
 acceptance (no simulated acceptance), Arbor 619dd4ce. The campaign ended at its deadline both times.
@@ -97,7 +97,7 @@ So only one switch is on in the kept launch (`AITER_UA_SWA_SPLITK=1`); the other
 
 ### 5.1 c16: done (section 3).
 
-### 5.2 c1: GSM8K in progress (started 2026-12-03 ~17:45 UTC, arborrunner, v3-036)
+### 5.2 c1: done (2026-12-03, arborrunner, v3-036)
 - The kept tree changed `/sgl-workspace/aiter/aiter` (27e77606 -> b3948a0f, iterations 22/24/25). The kept-tree export
   saved only the SGLang tree and the container is gone (`NOT_REBUILDABLE.md`, kept-trees 59f8aba).
 - The session still holds each iteration's `patch.diff` (aiter hunks in iterations 15-25) and the campaign's own
@@ -108,7 +108,17 @@ So only one switch is on in the kept launch (`AITER_UA_SWA_SPLITK=1`); the other
   together they are the kept aiter state. KEEPs 6, 10 and 17 are SGLang-only.
 - Runs on node1 v3-036: (1) mode after on the rebuilt tree: 3600 s AgentX, then GSM8K sglang_few_shot 1319 on the
   same server (same harness as c16's 0.948), real acceptance; compared with the 24 h after (68.36). (2) the pristine
-  c1 reference, mode baseline + GSM8K. ETA for the numbers ~21:30 UTC 12-03.
+  c1 reference, mode baseline + GSM8K.
+- Result (one 3600 s replay each, real acceptance, GSM8K sglang few-shot 1319, 0 invalid):
+
+| | Run | Node | e2e_norm p90 | p50 | tput/GPU | GSM8K |
+|---|---|---|---|---|---|---|
+| rebuilt kept tree | `20261203-180709_619dd4ce_c1rb-after` | v3-036 | **68.50** | 110.63 | 3,012.0 | **0.948** |
+| pristine recipe | `20261203-180732_619dd4ce_c1rb-pristine` | v3-036 | 62.87 | 102.45 | 2,638.0 | **0.949** |
+
+  The rebuild reproduces the campaign's after (68.50 vs 68.36, +0.2 %; tput/GPU +2.7 %, other node). Same node
+  v3-036: p90 +9.0 %, p50 +8.0 %, tput/GPU +14.2 %; the 24 h pair on v3-207 read +4.4 % (one p90 replay varies about
+  5-9 %). Accuracy unchanged (0.948 vs 0.949): both pass the 0.94 gate. Kept-trees `RESULT_GSM8K.md` (64eec31).
 
 ### 5.3 Lesson applied
 The kept-tree export now keeps the KEEPs of every editable tree, not only the served one (arbor-ab 43fb715, "step 2").
