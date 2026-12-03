@@ -95,3 +95,22 @@ def test_pin_check_downloads_into_the_hub_not_tmp(tmp_path, pinned_files):
         pass   # the symlink at the end (Windows without symlink rights); the downloads come before it
     assert seen and all(os.path.realpath(c).startswith(os.path.realpath(hub)) for c in seen)
     assert not [p for p in hub.iterdir() if p.name.startswith(".tmp-userpin-")]   # removed afterwards
+
+
+def test_write_ref_survives_a_root_owned_ref(tmp_path, monkeypatch):
+    # arbor-continuous smoke 3 (2026-12-03): an online eval in the container left the node hub's refs/main root-owned
+    import builtins
+    hub, repo = tmp_path / "hub", "amd/M"
+    fetch.write_ref(str(hub), repo, "model", "a" * 40)
+    ref = hub / "models--amd--M" / "refs" / "main"
+    assert ref.read_text() == "a" * 40
+    real_open = builtins.open
+
+    def no_write(p, mode="r", *a, **k):        # the file exists but is not ours to write
+        if str(p) == str(ref) and "w" in mode and ref.exists():
+            raise PermissionError(13, "Permission denied", str(p))
+        return real_open(p, mode, *a, **k)
+    monkeypatch.setattr(builtins, "open", no_write)
+    fetch.write_ref(str(hub), repo, "model", "a" * 40)      # same revision: nothing to write
+    fetch.write_ref(str(hub), repo, "model", "b" * 40)      # another: the file is replaced
+    assert ref.read_text() == "b" * 40

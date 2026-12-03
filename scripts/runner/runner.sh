@@ -547,8 +547,11 @@ gsm8k_eval() {   # gsm8k_eval <questions>: on the server serve_up started; resul
         # questions) at the point's concurrency, against the server serve_up started; lm-eval installs its pinned
         # harness and fetches the public dataset itself; no token in the container (OPENAI_API_KEY=EMPTY, as CI)
         [ -n "$INFX_HOME_C" ] || { log "$TAG: infx_eval needs an InferenceX client with infx/bench (layout infx)"; return 1; }
+        # online (the dataset, the tokenizer) with caches of its own in the phase dir: with the shared /hf-hub it rewrote
+        # the node-local hub's refs/main as root, and the next cell's fetch stopped (smoke 3, 2026-12-03)
         timeout 5400 docker exec "$CONTAINER" bash -c ". $cin/bench.env; export MODEL='$MODEL_NAME' MODEL_NAME='$MODEL_NAME' \
-            EVAL_ONLY=true IS_MULTINODE=false OPENAI_API_KEY=EMPTY HF_HUB_OFFLINE=0 PYTHONSAFEPATH=1; \
+            EVAL_ONLY=true IS_MULTINODE=false OPENAI_API_KEY=EMPTY HF_HUB_OFFLINE=0 PYTHONSAFEPATH=1 \
+            HF_HUB_CACHE=$cin/hf-eval/hub HF_HOME=$cin/hf-eval/home HF_DATASETS_CACHE=$cin/hf-eval/datasets; \
             cd $INFX_HOME_C && PYTHONPATH=$INFX_HOME_C python3 -m infx.bench eval --endpoint http://localhost:$PORT \
             --concurrency $CONC --stage-to $cin/gsm8k" > "$out/gsm8k.log" 2>&1
         local rc=$?

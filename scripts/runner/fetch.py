@@ -159,7 +159,17 @@ def pinned(hub, repo, rev, kind):
 def write_ref(hub, repo, kind, full_rev):
     d = os.path.join(entry_dir(hub, repo, kind), "refs")
     os.makedirs(d, exist_ok=True)
-    open(os.path.join(d, "main"), "w").write(full_rev)
+    p = os.path.join(d, "main")
+    # a container process (root) may have rewritten it (arbor-continuous smoke 3, 2026-12-03: an online eval left
+    # refs/main root-owned and the next fetch stopped): the right revision already there is fine; else it is replaced
+    # (the refs dir is ours, so the file can go even when it is not writable)
+    if os.path.isfile(p) and open(p).read().strip() == full_rev:
+        return
+    try:
+        open(p, "w").write(full_rev)
+    except PermissionError:
+        os.unlink(p)
+        open(p, "w").write(full_rev)
 
 
 def check_shards(path, repo):
