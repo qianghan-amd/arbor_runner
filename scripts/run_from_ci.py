@@ -57,7 +57,7 @@ def main():
     ap.add_argument("--target", help="matrix target, e.g. c1_p90, when several match")
     ap.add_argument("--tp", type=int, help="TP of the CI point, when several match")
     # baseline: the before measurement only (the A/B's before now, its after later; Qiang 2026-12-01)
-    ap.add_argument("--mode", default="campaign", choices=("campaign", "full", "campaign_smoke", "smoke", "bench", "baseline", "campaign_after"))
+    ap.add_argument("--mode", default="campaign", choices=("campaign", "full", "campaign_smoke", "smoke", "bench", "baseline", "campaign_after", "accept"))
     ap.add_argument("--conc", type=int, nargs="+",
                     help="mode bench: the concurrencies to bench, one server for all (default: the CI point's)")
     ap.add_argument("--duration", type=int, help="mode bench: seconds of each AgentX run (default 600)")

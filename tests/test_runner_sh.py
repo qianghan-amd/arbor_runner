@@ -403,3 +403,19 @@ def test_apply_kept_trees_applies_each_tree_patch_at_its_repository_top(tmp_path
     assert (repo / "aiter" / "k.py").read_text() == "A = 2\n" and "trees/aiter.patch applied" in log
     p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees; echo rc=$?\n")   # again: refused
     assert "rc=1" in p2.stdout and "does not apply" in log2
+
+
+def test_accept_mode_serves_with_real_acceptance_and_runs_the_ci_eval():
+    case = re.search(r"^\s*accept\)(.*?);;", RUNNER, re.M | re.S).group(1)
+    assert "run_phase accept accept accept \"$NQ_FULL\"" in case and "run_phase before" not in case
+    body = func("accept")
+    assert 'serve_up "$1" 0 real' in body and "agentx_bench" not in body and 'gsm8k_eval "$2"' in body
+    assert re.search(r'^SIMULATE_KEYS="SGLANG_SIMULATE_ACC_LEN SGLANG_SIMULATE_ACC_METHOD SGLANG_SIMULATE_ACC_TOKEN_MODE"$',
+                     RUNNER, re.M)
+    assert "--unset" in func("serve_up") and "python3 -m infx.bench eval" in func("gsm8k_eval")
+    assert "EVAL_ONLY=true" in func("gsm8k_eval") and "--concurrency $CONC" in func("gsm8k_eval")
+
+
+def test_serve_cmd_unset_drops_env_keys():
+    src = (REPO_ROOT / "scripts" / "runner" / "serve_cmd.py").read_text(encoding="utf-8")
+    assert 'flag in ("--set", "--unset")' in src and "if k not in unset" in src

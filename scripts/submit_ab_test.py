@@ -122,8 +122,10 @@ def manifest_files(d):
 
 def kept_tree_problems(kept, record, mode):
     """Why a target's kept_tree (a folder of branch kept-trees, scripts/export_kept_tree.py) cannot be measured."""
-    if mode != "after":
-        return [f"kept_tree is for mode after, not {mode}"]
+    if mode not in ("after", "accept"):
+        return [f"kept_tree is for mode after or accept, not {mode}"]
+    if not kept and mode == "accept":
+        return []                            # mode accept without a kept tree: the pristine recipe
     if not kept:
         return ["mode after needs the target's kept_tree (a kept-tree/<run>/<cell> folder of branch kept-trees)"]
     d = Path(kept)
@@ -174,6 +176,11 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
     skip_gsm8k = not req.get("gsm8k", False) or bool(req.get("skip_gsm8k"))
     if mode not in render.MODES:
         sys.exit(f"mode must be one of {render.MODES}")
+    gsm8k_tool = req.get("gsm8k_tool")   # another GSM8K tool than the record's; mode accept: infx_eval (the CI's eval)
+    if gsm8k_tool not in (None, "sglang_few_shot", "infx_lm_eval", "infx_eval"):
+        sys.exit(f"gsm8k_tool: sglang_few_shot, infx_lm_eval or infx_eval, not {gsm8k_tool!r}")
+    if mode == "accept" and skip_gsm8k:
+        sys.exit("mode accept is GSM8K with real acceptance: it needs `gsm8k: true`")
     if render.check_objective(req.get("objective")):
         sys.exit(render.check_objective(req.get("objective")))
     bench = req.get("bench")
@@ -209,7 +216,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         why = why or (["no baseline record"] if r is None else render.check_runnable(r))
         if t.get("weights_path") and not str(t["weights_path"]).startswith("/"):
             why.append(f"weights_path {t['weights_path']!r} must be an absolute path on the node")
-        if r is not None and (t.get("kept_tree") or mode == "after"):
+        if r is not None and (t.get("kept_tree") or mode in ("after", "accept")):
             why += kept_tree_problems(t.get("kept_tree"), r, mode)
         if why:
             refusals.append(f"{t['model']}/{t['target']}: " + "; ".join(why))
@@ -222,7 +229,8 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         # Only the infx_lm_eval tool sources it; sglang_few_shot runs in the image (Muse Spark v1 c6, 2026-12-02: a
         # sglang_few_shot cell was refused here for nothing)
         shas = sorted({r["measured"]["bench_client_commit"] for r in records if r["measured"].get("bench_client_commit")
-                       and ((r.get("launch") or {}).get("gsm8k") or {}).get("tool") == "infx_lm_eval"})
+                       and (gsm8k_tool or ("infx_eval" if mode == "accept" else None)
+                            or ((r.get("launch") or {}).get("gsm8k") or {}).get("tool")) == "infx_lm_eval"})
         got = backend.ensure_bench_commits(shas) if shas else {}
         no_lib = [s[:10] for s in shas if (got.get(s) or {}).get("benchmark_lib") is False]
         if no_lib:
@@ -244,7 +252,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         env = render.cell_env(r, run_id, commit, mode, rcdir, container, minutes, site, f"{remote_run}/arbor.tar", tar_sha,
                               weights_path=t.get("weights_path"), skip_gsm8k=skip_gsm8k,
                               arbor_launcher=not req.get("arbor_standalone"), objective=req.get("objective"),
-                              bench=bench, max_attempts=max_attempts)
+                              bench=bench, max_attempts=max_attempts, gsm8k_tool=gsm8k_tool)
         write(cdir / "cell.env", render.env_file(env))
         if t.get("kept_tree"):   # staged with the cell: runner.sh apply_kept (prepare) applies it in the container
             (cdir / "kept").mkdir()

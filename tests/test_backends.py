@@ -436,3 +436,20 @@ def test_after_mode_stages_the_other_editable_trees(tmp_path):
         assert (staged / "aiter.patch").read_bytes() == b"diff --git a/k b/k\n" and (staged / "trees.json").exists()
     finally:
         shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+
+
+def test_accept_mode_needs_gsm8k_and_takes_an_optional_kept_tree(tmp_path):
+    import pytest
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    req = {"commit": sha, "mode": "accept", "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}
+    with pytest.raises(SystemExit, match="needs `gsm8k: true`"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    with pytest.raises(SystemExit, match="gsm8k_tool: sglang_few_shot, infx_lm_eval or infx_eval"):
+        submit_ab_test.submit({**req, "gsm8k": True, "gsm8k_tool": "x"}, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    rc = submit_ab_test.submit({**req, "gsm8k": True}, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    try:
+        env = (REPO_ROOT / "runs" / rc["run_id"] / "dsv41flash__c1_p90" / "cell.env").read_text()
+        assert "MODE=accept" in env and "GSM8K_TOOL=infx_eval" in env and "NQ_FULL=1319" in env
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)

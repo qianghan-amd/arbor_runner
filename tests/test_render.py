@@ -133,3 +133,14 @@ def test_campaign_after_mode():
     assert "campaign_after" in render.MODES and "campaign_after" in render.CAMPAIGN_MODES
     meas = 75 + 75   # vllm
     assert render.job_minutes("campaign_after", 240, r) == 60 + 30 + 240 + meas + 60
+
+
+def test_accept_mode_uses_the_ci_eval_and_its_own_wall_time():
+    # arbor-continuous (2026-12-03): GSM8K with real acceptance as CI's evals take it (python3 -m infx.bench eval)
+    r = baseline.load_latest("dsv41flash", "c1_p90")
+    args = (r, "20261203-000000_a95813cd_t", "a95813cd", "accept", "/w/c", "ab_c", 0, SITE, "/w/a.tar", "ab" * 32)
+    assert render.cell_env(*args)["GSM8K_TOOL"] == "infx_eval" and render.cell_env(*args)["MODE"] == "accept"
+    assert render.cell_env(*args, gsm8k_tool="sglang_few_shot")["GSM8K_TOOL"] == "sglang_few_shot"
+    assert render.cell_env(r, *args[1:3], "full", *args[4:])["GSM8K_TOOL"] == r["launch"]["gsm8k"]["tool"]
+    assert render.job_minutes("accept", 0, r) == 60 + 30 + 40 + 90 + 20
+    assert "accept" in render.MODES and "accept" not in render.CAMPAIGN_MODES

@@ -105,6 +105,19 @@ def main():
                          + f"; kept tree of run {kept.get('run_id')} (campaign on {', '.join(kept.get('nodes') or []) or '?'}"
                          "; cross-node noise vs its before)"))
             continue
+        if rc.get("mode") == "accept":   # GSM8K alone, real acceptance, CI's eval (runner.sh accept; 2026-12-03)
+            log = d / "accept" / "gsm8k.log"
+            g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines()) \
+                if log.exists() else None
+            kept = read_json(d / "kept" / "run.json")
+            score = None if g is None else (g.get("flexible_extract"), g.get("strict_match"), g.get("accuracy"))
+            rows.append((model, target, "accept (real acceptance)", "no result (see logs/runner.log)" if not score or
+                         not any(x is not None for x in score) else
+                         f"GSM8K flexible-extract {score[0]}, strict-match {score[1]}"
+                         + (f", accuracy {score[2]}" if score[2] is not None else "")
+                         + f"; {'kept tree of run ' + kept.get('run_id', '?') if kept else 'pristine recipe'}; "
+                         f"concurrency {(record.get('launch') or {}).get('concurrency')}; CI floor 0.90, ours 0.94"))
+            continue
         if rc.get("mode") == "campaign_after":   # campaign + after in one job; the before is another (baseline) run
             ex = read_json(d / "campaign_exit.json") or {}
             warn = campaign_warnings(d, ex)

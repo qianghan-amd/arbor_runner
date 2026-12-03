@@ -20,7 +20,7 @@ P90_OBJECTIVE = "P90 interactivity"                          # arbor/objective.p
 # (Muse Spark v1, 2026-12-01: cross-node noise applies to that comparison).
 # after: the after of a campaign that ran elsewhere, on any node: its saved kept tree (target `kept_tree`, a folder of
 # branch kept-trees) applied to the image's framework tree in prepare (runner.sh apply_kept); cross-node noise applies.
-MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after", "after")
+MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after", "after", "accept")
 BENCH_DEFAULT_DURATION_S = 600
 CAMPAIGN_MODES = ("campaign", "full", "campaign_smoke", "campaign_after")
 
@@ -122,7 +122,7 @@ def opt_objective(record):
 
 
 def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, arbor_tar, arbor_tar_sha256, weights_path=None,
-             skip_gsm8k=False, arbor_launcher=True, objective=None, bench=None, max_attempts=3):
+             skip_gsm8k=False, arbor_launcher=True, objective=None, bench=None, max_attempts=3, gsm8k_tool=None):
     """Shell variables for scripts/runner/runner.sh (written as cell.env). weights_path: optional pre-downloaded weights
     of the served model on the node (request `weights_path`); fetch.py checks them against the pin and links them."""
     h, lau, fp = record["host"], record["launch"], record["fingerprint"]
@@ -144,7 +144,8 @@ def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, a
         "INFX_CLONE": site["infx_clone"], "INFX_SHA": record["measured"]["bench_client_commit"] or "",
         "ARBOR_SHA": commit, "CONC": str(lau["concurrency"]), "NUM_PROMPTS": str(lau.get("num_prompts") or 320),
         "BENCH_TIMEOUT": str(lau.get("bench_timeout_s") or 7200),
-        "GSM8K_TOOL": lau["gsm8k"]["tool"], "GSM8K_CONC": str(lau["gsm8k"].get("concurrency") or 16),
+        # gsm8k_tool (request): another tool than the record's; mode accept defaults to infx_eval (the CI's eval)
+        "GSM8K_TOOL": gsm8k_tool or ("infx_eval" if mode == "accept" else lau["gsm8k"]["tool"]), "GSM8K_CONC": str(lau["gsm8k"].get("concurrency") or 16),
         # skip_gsm8k (request): 0 questions = no GSM8K in any phase; phase.json and the report say "skipped"
         "DUR_FULL": "3600", "NQ_FULL": "0" if skip_gsm8k else str(lau["gsm8k"].get("num_questions") or 1319),
         "DUR_SMOKE": "600", "NQ_SMOKE": "0" if skip_gsm8k else "200",
@@ -194,6 +195,8 @@ def job_minutes(mode, minutes, record, bench=None):
         return 60 + 30 + minutes + 30
     if mode in ("baseline", "after"):
         return 60 + 30 + meas + 30
+    if mode == "accept":     # fetch, prepare, a server start (<= 40), the CI eval (timeout 90 min), margin
+        return 60 + 30 + 40 + 90 + 20
     if mode == "campaign_after":
         return 60 + 30 + minutes + meas + 60
     return 60 + 30 + 2 * meas + minutes + 60

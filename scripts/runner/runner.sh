@@ -28,6 +28,8 @@ exec 2>&1
 NL=$NL_ROOT; HUB=$NL/hf-hub
 ARBOR=$CELL_DIR/arbor; INFX=$CELL_DIR/infx; VENV=$CELL_DIR/.venv; PY=$VENV/bin/python
 PHASE=start; SERVER_UP=0
+# the CI harness's synthetic acceptance env (InferenceX infx/srt_slurm/synthetic_acceptance.py SGLANG_VARIABLES)
+SIMULATE_KEYS="SGLANG_SIMULATE_ACC_LEN SGLANG_SIMULATE_ACC_METHOD SGLANG_SIMULATE_ACC_TOKEN_MODE"
 # caches on node-local disk, never in $HOME (meta64's homes are 100 GB and some are full; 2026-11-21)
 export PIP_CACHE_DIR=$NL/pip-cache UV_CACHE_DIR=$NL/uv-cache UV_PYTHON_INSTALL_DIR=$NL/uv-python
 
@@ -447,13 +449,16 @@ apply_kept_trees() {
 # A measured phase is serve_up (launch, health, bench env), one agentx_bench per concurrency, gsm8k_eval, stop_server
 # and phase_record. measure = one bench at the cell's CONC; bench_sweep = a bench per BENCH_CONCS entry, on one
 # server (default) or a fresh server each (BENCH_RESTART=1).
-serve_up() {   # serve_up <tag> <duration_s>: sets OUT (host) and CIN (container) to the phase dir
+serve_up() {   # serve_up <tag> <duration_s> [real]: sets OUT (host) and CIN (container) to the phase dir
+    # real: the CI's synthetic acceptance env (SGLANG_SIMULATE_ACC_*) is left out, as CI's evals do (infx/srt_slurm/
+    # synthetic_acceptance.py: throughput runs simulate the golden acceptance length, EVAL_ONLY runs verify for real)
     TAG=$1; local dur=$2; OUT=$CELL_DIR/$1; CIN=/workspace/exp/$1
-    local out=$OUT cin=$CIN
+    local out=$OUT cin=$CIN unset=() k
+    [ "${3:-}" = real ] && for k in $SIMULATE_KEYS; do unset+=(--unset "$k"); done
     mkdir -p "$out" && chmod 777 "$out"
     in_c "curl -sf -m 3 localhost:$PORT/health >/dev/null" && { log "$TAG: a server already answers on $PORT"; return 1; }
     in_c "git -C '$WORKSPACE_ROOT' log -1 --format='%H %s'; git -C '$WORKSPACE_ROOT' status --porcelain --untracked-files=no | head -20" > "$out/tree.txt"
-    (cd "$ARBOR" && PYTHONPATH=$ARBOR "$PY" "$CELL_DIR/serve_cmd.py" "$CELL_DIR/arbor_config.json" "$out" "$cin" --set "DURATION=$dur") \
+    (cd "$ARBOR" && PYTHONPATH=$ARBOR "$PY" "$CELL_DIR/serve_cmd.py" "$CELL_DIR/arbor_config.json" "$out" "$cin" --set "DURATION=$dur" "${unset[@]}") \
         | tee -a "$LOGS/runner.log" || return 1
     docker exec -d "$CONTAINER" bash "$cin/serve.sh" || return 1
     SERVER_UP=1; local T0; T0=$(date +%s)
@@ -467,12 +472,16 @@ serve_up() {   # serve_up <tag> <duration_s>: sets OUT (host) and CIN (container
     in_c "tr '\0' ' ' < /proc/\$(cat $cin/server.pid)/cmdline" > "$out/cmdline.txt"
 
     # the bench gets the static config's server_env (Arbor: claude_loop.py _bench_env), DURATION set per phase
-    "$PY" - "$CELL_DIR/arbor_config.json" "$dur" > "$out/bench.env" <<'PY' || return 1
+    "$PY" - "$CELL_DIR/arbor_config.json" "$dur" "${3:-}" "$SIMULATE_KEYS" > "$out/bench.env" <<'PY' || return 1
 import json, shlex, sys
 c = json.load(open(sys.argv[1])); env = {k: str(v) for k, v in c["server_env"].items() if not k.startswith("_")}
 env["DURATION"] = sys.argv[2]
+if sys.argv[3] == "real":
+    env = {k: v for k, v in env.items() if k not in sys.argv[4].split()}
 print("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()), end="")
 PY
+    [ "${3:-}" = real ] && log "$TAG: real acceptance (left out: $SIMULATE_KEYS)"
+    return 0
 }
 
 agentx_bench() {   # agentx_bench <concurrency> <host dir> <container dir>: one AgentX run on the server serve_up started
@@ -514,6 +523,27 @@ gsm8k_eval() {   # gsm8k_eval <questions>: on the server serve_up started; resul
         # (smoke job 299522 had results and was failed by that), so: any match at depth 1-2
         [ -n "$(find "$out/gsm8k" -maxdepth 2 -name 'results_*.json' -print -quit 2>/dev/null)" ] \
             || { log "$TAG: GSM8K produced no results"; return 1; }
+    elif [ "$GSM8K_TOOL" = infx_eval ]; then
+        # the CI's own eval (InferenceX infx/evals/EVALS.md: `python3 -m infx.bench eval`, lm-eval GSM8K, all 1319
+        # questions) at the point's concurrency, against the server serve_up started; lm-eval installs its pinned
+        # harness and fetches the public dataset itself; no token in the container (OPENAI_API_KEY=EMPTY, as CI)
+        [ -n "$INFX_HOME_C" ] || { log "$TAG: infx_eval needs an InferenceX client with infx/bench (layout infx)"; return 1; }
+        timeout 5400 docker exec "$CONTAINER" bash -c ". $cin/bench.env; export MODEL='$MODEL_NAME' MODEL_NAME='$MODEL_NAME' \
+            EVAL_ONLY=true IS_MULTINODE=false OPENAI_API_KEY=EMPTY HF_HUB_OFFLINE=0 PYTHONSAFEPATH=1; \
+            cd $INFX_HOME_C && PYTHONPATH=$INFX_HOME_C python3 -m infx.bench eval --endpoint http://localhost:$PORT \
+            --concurrency $CONC --stage-to $cin/gsm8k" > "$out/gsm8k.log" 2>&1
+        local rc=$?
+        "$PY" - "$out/gsm8k" >> "$out/gsm8k.log" <<'PY' || { log "$TAG: GSM8K (infx_eval rc=$rc) produced no score"; return 1; }
+import glob, json, sys
+rows = []
+for f in sorted(glob.glob(f"{sys.argv[1]}/**/results*.json", recursive=True)):
+    for task, m in (json.load(open(f)).get("results") or {}).items():
+        for k, v in m.items():
+            if k.startswith("exact_match,") and isinstance(v, (int, float)):   # lm-eval's table row form (agentx.py)
+                rows.append(f"|{task} (results json)|-|{k.split(',', 1)[1]}|-|exact_match|-|{v:.4f}|")
+assert rows, "no exact_match in any results*.json"
+print("\n".join(rows))
+PY
     else
         in_c "cd /tmp && timeout 5400 python3 -m sglang.test.few_shot_gsm8k --num-questions $nq --port $PORT --parallel $GSM8K_CONC" \
             > "$out/gsm8k.log" 2>&1
@@ -532,6 +562,16 @@ json.dump({"phase": tag, "started_at": t0, "ended_at": t1, "tree": tree, "launch
            "node": node, "job": job, "duration_s": int(dur), "gsm8k_questions": int(nq),
            "concurrencies": [int(c) for c in concs.split()]}, open(p, "w"), indent=2)
 PY
+}
+
+accept() {   # accept <tag> <gsm8k_questions>: GSM8K alone, real acceptance, on a server of its own (no AgentX)
+    PHASE_T0=$(date -u +%FT%TZ)
+    [ "$2" != 0 ] || { log "$1: mode accept needs GSM8K (request gsm8k: true)"; return 1; }
+    [ -f "$CELL_DIR/$1/phase.json" ] && { log "$1: $CELL_DIR/$1 already has a result"; return 1; }
+    serve_up "$1" 0 real || return 1
+    gsm8k_eval "$2" || return 1
+    stop_server || return 1
+    phase_record 0 "$2"
 }
 
 measure() {   # measure <tag> <duration_s> <gsm8k_questions>: one AgentX run at the cell's CONC
@@ -745,6 +785,8 @@ case "$MODE" in
     baseline) run_phase fetch fetch; run_phase prepare prepare; run_phase before measure before "$DUR_FULL" "$NQ_FULL" ;;
     # the after of a campaign that ran elsewhere: its saved kept tree applied in prepare (apply_kept)
     after) run_phase fetch fetch; run_phase prepare prepare; run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
+    # accuracy as CI's evals take it (arbor-continuous, 2026-12-03): the pristine recipe, or a kept tree applied in prepare
+    accept) run_phase fetch fetch; run_phase prepare prepare; run_phase accept accept accept "$NQ_FULL" ;;
     *) die "unknown MODE '$MODE'" ;;
 esac
 echo done > "$CELL_DIR/state"; PHASE=end; log "cell $CELL: all phases done"

@@ -1,7 +1,7 @@
 """Render the server launch exactly as the Arbor under test would (arbor/policy/claude_loop.py `_start_server`).
 
 Runs on the node host with PYTHONPATH=<arbor tree> (the commit under test) and docker access.
-Usage: python3 serve_cmd.py <arbor_config.json> <phase_dir_on_host> <phase_dir_in_container> [--set K=V ...]
+Usage: python3 serve_cmd.py <arbor_config.json> <phase_dir_on_host> <phase_dir_in_container> [--set K=V ...] [--unset K ...]
 Writes <phase_dir>/serve.sh (run inside the container) and <phase_dir>/launch.json (flags, env, command, and whether
 the workspace arbor/config.json was found, i.e. whether this is the pristine or the kept launch).
 
@@ -21,16 +21,19 @@ from arbor.execute.workspace import read_workspace_config
 
 def main(argv):
     cfg_path, host_dir, cont_dir, *rest = argv
-    overrides = {}
+    overrides, unset = {}, []
     while rest:
         flag, kv, *rest = rest
-        assert flag == "--set", flag
+        assert flag in ("--set", "--unset"), flag
+        if flag == "--unset":   # mode accept: the CI's synthetic acceptance env goes, the eval verifies for real
+            unset.append(kv)
+            continue
         k, v = kv.split("=", 1)
         overrides[k] = v
     config = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     ws = read_workspace_config(config["docker_container"], config["workspace_root"]) or {}
     flags = _live_flags(config)
-    env = {**_live_env(config), **overrides}
+    env = {k: v for k, v in {**_live_env(config), **overrides}.items() if k not in unset}
     fw = frameworks.get(config)
     env = fw.device_env(env, ",".join(map(str, component.gpu_list(config.get("gpu_ids")) or [])))
     env.update(fw.extra_env(flags))
