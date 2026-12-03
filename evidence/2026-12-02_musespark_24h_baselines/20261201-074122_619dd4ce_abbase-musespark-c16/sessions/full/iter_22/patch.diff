@@ -1,0 +1,798 @@
+From 02be3a8973893c5490b3ff21befbfec9a8436b95 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Wed, 2 Dec 2026 05:07:46 +0000
+Subject: [PATCH] =?UTF-8?q?iter-22:=20m-attn-verify-kernel.f.s5=20?=
+ =?UTF-8?q?=E2=80=94=20turned=20on=20design=20F's=20wide-M=20split-K=20ver?=
+ =?UTF-8?q?ify=20attention=20(SGLANG=5FAITER=5FVERIFY=5FWIDE=3D1=20in=20ar?=
+ =?UTF-8?q?bor/config.json)=20for=20the=20C16=20A/B;=20S3=20priced=20it=20?=
+ =?UTF-8?q?at=2016.3->7.4=20ms=20of=20the=20verify=20region=20per=20decode?=
+ =?UTF-8?q?=20step.=20Also=20m-attn-verify-kernel.w.s4:=20landed=20design?=
+ =?UTF-8?q?=20W=20(the=20split=20balanced=20over=20the=20step's=20context?=
+ =?UTF-8?q?=20mix,=20same=20tile)=20behind=20SGLANG=5FAITER=5FVERIFY=5FWID?=
+ =?UTF-8?q?E=5FBALANCED,=20default=20off,=20for=20bs=20<=3D=2032.=20It=20m?=
+ =?UTF-8?q?atches=20stock=20at=20>=3D51.1=20dB,=20the=20negative=20control?=
+ =?UTF-8?q?=20fires=2016/16,=20nothing=20compiles=20after=20warmup,=20ever?=
+ =?UTF-8?q?y=20rank=20logs=20it=20and=20the=20TP4=20smoke=20serve=20is=20c?=
+ =?UTF-8?q?orrect.=20The=20declared=20switch=20also=20makes=20the=20harnes?=
+ =?UTF-8?q?s=20stop=20the=20server=20before=20the=20short-prompt=20check,?=
+ =?UTF-8?q?=20so=20that=20check=20gets=20a=20fresh=20second=20process.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ arbor/config.json                             |   3 +-
+ eval/eval_attn_verify_w_s4.json               | 269 ++++++++++++++++++
+ eval/eval_attn_verify_w_s4.py                 | 146 ++++++++++
+ eval/s4_smoke/launch_verify_w.sh              |  32 +++
+ .../ops/attention/verify_wide_attention.py    | 182 ++++++++++++
+ .../srt/layers/attention/aiter_backend.py     |  67 +++++
+ 6 files changed, 698 insertions(+), 1 deletion(-)
+ create mode 100644 eval/eval_attn_verify_w_s4.json
+ create mode 100644 eval/eval_attn_verify_w_s4.py
+ create mode 100755 eval/s4_smoke/launch_verify_w.sh
+
+diff --git a/arbor/config.json b/arbor/config.json
+index 186c3de4..dd85cf9b 100644
+--- a/arbor/config.json
++++ b/arbor/config.json
+@@ -26,7 +26,8 @@
+     "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+     "GPU_COUNT": "4",
+     "SGLANG_AITER_PREFILL_PACKED": "1",
+-    "SGLANG_MUSE_MOE_A16W4": "1"
++    "SGLANG_MUSE_MOE_A16W4": "1",
++    "SGLANG_AITER_VERIFY_WIDE": "1"
+   },
+   "server_flags": "--tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics"
+ }
+diff --git a/eval/eval_attn_verify_w_s4.json b/eval/eval_attn_verify_w_s4.json
+new file mode 100644
+index 00000000..9f9c0c48
+--- /dev/null
++++ b/eval/eval_attn_verify_w_s4.json
+@@ -0,0 +1,269 @@
++{
++ "cases": [
++  {
++   "case": "cell17_mix0",
++   "n_req": 17,
++   "bs_graph": 18,
++   "ctx_max": 220705,
++   "snr_vs_stock": 77.21092687529125,
++   "snr_int64_seqlens": 77.21092687529125,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.010444326092224988,
++   "new_cache_files": 0
++  },
++  {
++   "case": "cell17_mix1",
++   "n_req": 17,
++   "bs_graph": 18,
++   "ctx_max": 178009,
++   "snr_vs_stock": 77.86056509397953,
++   "snr_int64_seqlens": 77.86056509397953,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.009130312399082357,
++   "new_cache_files": 0
++  },
++  {
++   "case": "cell17_mix2",
++   "n_req": 17,
++   "bs_graph": 18,
++   "ctx_max": 244898,
++   "snr_vs_stock": 74.09583861662753,
++   "snr_int64_seqlens": 74.09583861662753,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.009201174369523082,
++   "new_cache_files": 0
++  },
++  {
++   "case": "cell9_mix0",
++   "n_req": 9,
++   "bs_graph": 10,
++   "ctx_max": 227341,
++   "snr_vs_stock": 81.39322532181123,
++   "snr_int64_seqlens": 81.39322532181123,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.0041509547811767146,
++   "new_cache_files": 0
++  },
++  {
++   "case": "cell9_mix1",
++   "n_req": 9,
++   "bs_graph": 10,
++   "ctx_max": 225739,
++   "snr_vs_stock": 81.10723320361045,
++   "snr_int64_seqlens": 81.10723320361045,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.004378503866354855,
++   "new_cache_files": 0
++  },
++  {
++   "case": "cell9_mix2",
++   "n_req": 9,
++   "bs_graph": 10,
++   "ctx_max": 233482,
++   "snr_vs_stock": 81.29216039135271,
++   "snr_int64_seqlens": 81.29216039135271,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.004255922463270909,
++   "new_cache_files": 0
++  },
++  {
++   "case": "one_req_120k",
++   "n_req": 1,
++   "bs_graph": 1,
++   "ctx_max": 120000,
++   "snr_vs_stock": 51.09885915100506,
++   "snr_int64_seqlens": 51.09885915100506,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 23.686366348001016,
++   "new_cache_files": 0
++  },
++  {
++   "case": "one_req_ctx0",
++   "n_req": 1,
++   "bs_graph": 1,
++   "ctx_max": 0,
++   "snr_vs_stock": 99.0,
++   "snr_int64_seqlens": 99.0,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.0,
++   "new_cache_files": 0
++  },
++  {
++   "case": "one_req_ctx5",
++   "n_req": 1,
++   "bs_graph": 1,
++   "ctx_max": 5,
++   "snr_vs_stock": 99.0,
++   "snr_int64_seqlens": 99.0,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.0,
++   "new_cache_files": 0
++  },
++  {
++   "case": "req22",
++   "n_req": 22,
++   "bs_graph": 22,
++   "ctx_max": 191147,
++   "snr_vs_stock": 51.58612457813894,
++   "snr_int64_seqlens": 51.58612457813894,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": -3.8534470793626587,
++   "new_cache_files": 0
++  },
++  {
++   "case": "256k_plus_15x2k",
++   "n_req": 16,
++   "bs_graph": 16,
++   "ctx_max": 256000,
++   "snr_vs_stock": 52.31379213334799,
++   "snr_int64_seqlens": 52.31379213334799,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": -1.3605500298736652,
++   "new_cache_files": 0
++  },
++  {
++   "case": "ragged_short",
++   "n_req": 14,
++   "bs_graph": 14,
++   "ctx_max": 4097,
++   "snr_vs_stock": 79.21441840484017,
++   "snr_int64_seqlens": 79.21441840484017,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": -2.740142008630246,
++   "new_cache_files": 0
++  },
++  {
++   "case": "unaligned_long",
++   "n_req": 4,
++   "bs_graph": 4,
++   "ctx_max": 131071,
++   "snr_vs_stock": 80.20120273992981,
++   "snr_int64_seqlens": 80.20120273992981,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.004958703885991105,
++   "new_cache_files": 0
++  },
++  {
++   "case": "max_ctx",
++   "n_req": 2,
++   "bs_graph": 2,
++   "ctx_max": 262144,
++   "snr_vs_stock": 51.1279974623772,
++   "snr_int64_seqlens": 51.1279974623772,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 21.079203632981972,
++   "new_cache_files": 0
++  },
++  {
++   "case": "bs32_short",
++   "n_req": 31,
++   "bs_graph": 32,
++   "ctx_max": 8870,
++   "snr_vs_stock": 60.27601643708434,
++   "snr_int64_seqlens": 60.27601643708434,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.18913626035250164,
++   "new_cache_files": 0
++  },
++  {
++   "case": "skew_250k_16x4k",
++   "n_req": 17,
++   "bs_graph": 18,
++   "ctx_max": 250000,
++   "snr_vs_stock": 65.51986525702544,
++   "snr_int64_seqlens": 65.51986525702544,
++   "int64_equal": true,
++   "finite": true,
++   "deterministic": true,
++   "graph_replay_equal": true,
++   "counter_clean": true,
++   "neg1_drop_seg0_snr": 0.10771114285873312,
++   "new_cache_files": 0
++  }
++ ],
++ "summary": {
++  "snr_db": 51.09885915100506,
++  "correct": true,
++  "negative_control_fired": true,
++  "neg1_max_snr": 23.686366348001016,
++  "zero_jit": true,
++  "new_cache_files_total": [],
++  "n_cases": 16,
++  "timing": {
++   "17": {
++    "bs": 18,
++    "stock_ms16": 20.413612365722656,
++    "intree_ms16": 9.265775680541992,
++    "floor_ms16": 2.2581512664615384
++   },
++   "9": {
++    "bs": 10,
++    "stock_ms16": 11.660120010375977,
++    "intree_ms16": 6.221865177154541,
++    "floor_ms16": 1.4514724233846155
++   }
++  },
++  "binaries_after_warmup": 2
++ },
++ "device": "AMD Instinct MI355X"
++}
+\ No newline at end of file
+diff --git a/eval/eval_attn_verify_w_s4.py b/eval/eval_attn_verify_w_s4.py
+new file mode 100644
+index 00000000..e6578a1b
+--- /dev/null
++++ b/eval/eval_attn_verify_w_s4.py
+@@ -0,0 +1,146 @@
++#!/usr/bin/env python3
++"""W.S4 for m-attn-verify-kernel: the in-tree balanced wide-M verify kernel (design W,
++kernel_verify_wide_balanced, switch SGLANG_AITER_VERIFY_WIDE_BALANCED), derived from the F.S4 driver: the wide-M verify kernel
++(python/sglang/kernels/ops/attention/verify_wide_attention.py, switch
++SGLANG_AITER_VERIFY_WIDE) against stock AITER unified_attention, on F.S2's
++cases (eval_attn_verify_f_s2.Case: real 17/9-request mixes padded to the graph
++bs, 1 request, ctx 0/5, 22 requests, 256k + fifteen 2k, ragged, unaligned,
++262k), with NaN-poisoned output, determinism, graph replay with fresh q,
++counter reset, negative controls, seq lens int32 and int64. Zero JIT: the
++Triton caches (~/.triton/cache, ~/.cache/sglang/triton, TRITON_CACHE_DIR; files of
++kernel_verify_wide only, as stock compiles its own per shape) are listed after warmup_verify_wide and again after every case
++(every bs). Timing: 16 layers graph-captured, stock vs in-tree, at one 17- and
++one 9-request mix (not gated; checks the in-tree specialization matches eval)."""
++import argparse, json, os, random, sys
++import torch
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import eval_attn_verify_f_s2 as s2
++import eval_attn_verify_ref as ref
++import sglang.kernels.ops.attention.verify_wide_attention as vw
++
++QL, HQ, HK, D, PAGE = 8, 32, 4, 64, 16
++dev = "cuda"
++
++
++def cache_files():
++    out = set()
++    roots = {os.environ.get("TRITON_CACHE_DIR", ""), os.path.expanduser("~/.triton/cache"),
++             os.path.expanduser("~/.cache/sglang/triton")} - {""}
++    for dp, _, fs in (w for r in roots for w in os.walk(r)):
++        for f in fs:
++            if "verify_wide_balanced" in f:
++                out.add(os.path.join(dp, f))
++    return out
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--export", default="/workspace/exp/before/agentic_run/aiperf_artifacts/profile_export.jsonl")
++    ap.add_argument("--out", required=True)
++    a = ap.parse_args()
++    gen = torch.Generator(device=dev); gen.manual_seed(1)
++    rnd = random.Random(1)
++    pages = 4_400_000 // PAGE
++    k = (torch.randn(pages, PAGE, HK, D, device=dev, generator=gen) * 0.5).to(s2.FP8)
++    v = (torch.randn(pages, PAGE, HK, D, device=dev, generator=gen) * 0.5).to(s2.FP8)
++    ws = vw.VerifyBalancedWorkspace(HK, QL, HQ // HK, D, dev)
++    vw.warmup_verify_wide_balanced(HQ, HK, D, PAGE, QL, torch.bfloat16, s2.FP8, ws, dev)
++    n_warm = len({os.path.dirname(f) for f in cache_files()})
++    # the negative control is another constexpr (NEG=1), never served: compile it here
++    c0 = s2.Case("warm_neg", [300], k, v, gen)
++    vw.verify_wide_balanced(c0.q, k, v, torch.empty_like(c0.q), c0.cu, c0.sk, c0.bt, s2.SCALE, c0.one, c0.one,
++                   ws, QL, neg=1)
++    torch.cuda.synchronize()
++    base = cache_files()
++
++    def run(c, neg=0, q=None, out=None, sk=None):
++        o = torch.full_like(c.q, float("nan")) if out is None else out
++        vw.verify_wide_balanced(c.q if q is None else q, c.k, c.v, o, c.cu, c.sk if sk is None else sk, c.bt,
++                       s2.SCALE, c.one, c.one, ws, QL, neg=neg)
++        return o
++
++    mixes, _, _ = ref.load_mixes(a.export, [17, 9])
++    cases = []
++    for n, tot in ((17, 1.76e6 / 16.7 * 17), (9, 1.19e6 / 9.3 * 9)):
++        for i, m in enumerate(rnd.sample(mixes[n], 3)):
++            cases.append((f"cell{n}_mix{i}", ref.scale_to(m, tot)))
++    cases += [
++        ("one_req_120k", [120_000]), ("one_req_ctx0", [0]), ("one_req_ctx5", [5]),
++        ("req22", [rnd.randint(2_000, 200_000) for _ in range(22)]),
++        ("256k_plus_15x2k", [256_000] + [2_000] * 15),
++        ("ragged_short", [0, 1, 7, 15, 16, 17, 55, 63, 64, 65, 100, 1000, 4095, 4097]),
++        ("unaligned_long", [131_071, 99_999, 65_537, 33]),
++        ("max_ctx", [262_144, 262_100]),
++        ("bs32_short", [rnd.randint(0, 9_000) for _ in range(31)]),
++        ("skew_250k_16x4k", [250_000] + [4_000] * 16),
++    ]
++    rows = []
++    for name, ctxs in cases:
++        c = s2.Case(name, ctxs, k, v, gen)
++        so = c.stock()
++        fo = run(c); fo2 = run(c)
++        fo64 = run(c, sk=c.sk.to(torch.int64))
++        qbuf = c.q.clone(); obuf = torch.empty_like(c.q)
++        run(c, q=qbuf, out=obuf); torch.cuda.synchronize()
++        g = torch.cuda.CUDAGraph(); st = torch.cuda.Stream()
++        with torch.cuda.stream(st):
++            with torch.cuda.graph(g, stream=st):
++                run(c, q=qbuf, out=obuf)
++        graph_ok = True
++        for _ in range(3):
++            qn = torch.randn(qbuf.shape, device=dev, dtype=qbuf.dtype, generator=gen)
++            qbuf.copy_(qn); obuf.fill_(float("nan"))
++            g.replay(); torch.cuda.synchronize()
++            graph_ok &= bool(torch.equal(obuf, run(c, q=qn)))
++        del g
++        neg1 = s2.snr(run(c, neg=1), so)
++        clean = int(ws.counter.abs().sum().item()) == 0
++        new = sorted(cache_files() - base)
++        row = {"case": name, "n_req": len(ctxs), "bs_graph": c.bs, "ctx_max": max(ctxs),
++               "snr_vs_stock": s2.snr(fo, so),
++               "snr_int64_seqlens": s2.snr(fo64, so), "int64_equal": bool(torch.equal(fo, fo64)),
++               "finite": bool(torch.isfinite(fo).all()), "deterministic": bool(torch.equal(fo, fo2)),
++               "graph_replay_equal": graph_ok, "counter_clean": clean, "neg1_drop_seg0_snr": neg1,
++               "new_cache_files": len(new)}
++        print(json.dumps(row), flush=True)
++        rows.append(row)
++        del c
++    # timing: 16 layers, graph-captured
++    del k, v
++    torch.cuda.empty_cache()
++    g2 = torch.Generator(device=dev); g2.manual_seed(0)
++    pp = 3_300_000 // PAGE
++    kv = [((torch.randn(pp, PAGE, HK, D, device=dev, generator=g2) * 0.5).to(s2.FP8),
++           (torch.randn(pp, PAGE, HK, D, device=dev, generator=g2) * 0.5).to(s2.FP8)) for _ in range(ref.NL)]
++    tim = {}
++    rt = random.Random(7)
++    for n, tot in ((17, 1.76e6 / 16.7 * 17), (9, 1.19e6 / 9.3 * 9)):
++        m = ref.scale_to(rt.sample(mixes[n], 1)[0], tot)
++        vf = ref.Verify(m, kv, g2)
++        sk = vf.seq_lens.to(torch.int64) + QL  # served dtype path
++
++        def run_w(vf=vf, sk=sk):
++            for i in range(ref.NL):
++                vw.verify_wide_balanced(vf.q[i], kv[i][0], kv[i][1], vf.o[i], vf.cu_q, sk, vf.bt, s2.SCALE,
++                               vf.one, vf.one, ws, QL)
++        tim[str(n)] = {"bs": vf.bs, "stock_ms16": ref.graph_time(lambda: vf.run(False), 20),
++                       "intree_ms16": ref.graph_time(run_w, 20),
++                       "floor_ms16": vf.unique_bytes() * ref.NL / 6.5e12 * 1e3}
++        print(n, json.dumps(tim[str(n)]), flush=True)
++        del vf
++    new = sorted(cache_files() - base)
++    summ = {
++        "snr_db": min(min(r["snr_vs_stock"], r["snr_int64_seqlens"]) for r in rows),
++        "correct": all(r["finite"] and r["deterministic"] and r["graph_replay_equal"] and r["counter_clean"]
++                       and r["int64_equal"] for r in rows),
++        "negative_control_fired": all(r["neg1_drop_seg0_snr"] < 45.0 for r in rows),
++        "neg1_max_snr": max(r["neg1_drop_seg0_snr"] for r in rows),
++        "zero_jit": len(new) == 0, "new_cache_files_total": new,
++        "n_cases": len(rows), "timing": tim, "binaries_after_warmup": n_warm,
++    }
++    print(json.dumps(summ, indent=1))
++    json.dump({"cases": rows, "summary": summ, "device": torch.cuda.get_device_name()}, open(a.out, "w"), indent=1)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/eval/s4_smoke/launch_verify_w.sh b/eval/s4_smoke/launch_verify_w.sh
+new file mode 100755
+index 00000000..1e909cef
+--- /dev/null
++++ b/eval/s4_smoke/launch_verify_w.sh
+@@ -0,0 +1,32 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++export SGLANG_MUSE_MOE_A16W4=1
++export SGLANG_AITER_VERIFY_WIDE=1
++export SGLANG_AITER_VERIFY_WIDE_BALANCED=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/python/sglang/kernels/ops/attention/verify_wide_attention.py b/python/sglang/kernels/ops/attention/verify_wide_attention.py
+index 80ff82b6..2542022c 100644
+--- a/python/sglang/kernels/ops/attention/verify_wide_attention.py
++++ b/python/sglang/kernels/ops/attention/verify_wide_attention.py
+@@ -241,3 +241,185 @@ def warmup_verify_wide(num_q_heads, num_kv_heads, head_dim, page_size, q_len,
+         verify_wide(q, k, v, out, cu, sl, bt, head_dim**-0.5, one, one, ws, q_len)
+     torch.cuda.synchronize(device)
+     _WARMED.add(key)
++
++
++# ---------------------------------------------------------------------------
++# Design W (SGLANG_AITER_VERIFY_WIDE_BALANCED=1, needs SGLANG_AITER_VERIFY_WIDE=1):
++# the same 64-row tile, split-K balanced over the step's context mix instead of
++# a fixed NUM_SEGS per request. Each program (p, kv head h) loads the <= W_BS_PAD
++# seq lens, takes the step's total tile count T, chunk = cdiv(T, W_P) tiles,
++# segs_b = cdiv(tiles_b, chunk) and their cumsum, and finds its own (request,
++# segment). The grid is fixed (W_P + bs programs per kv head, the surplus exits),
++# so it is graph-safe with no host metadata. Merge as above (last program per
++# (b, h) merges in segment order and resets the counter). Measured in eval/
++# (attn_verify_f.py _verify_w_kernel, eval_attn_verify_fw_s3.py): >= 50 dB vs
++# stock, 16 layers 16.27 -> 7.81 ms per decode step at the served mix (F 7.37),
++# 0.85 of the gap closed on a skewed mix (one 250k beside sixteen 4k).
++BALANCED_SWITCH = "SGLANG_AITER_VERIFY_WIDE_BALANCED"
++W_P = 256
++W_BS_PAD = 32
++
++
++@triton.jit(
++    do_not_specialize=["bt_stride", "num_seqs", "P"],
++    do_not_specialize_on_alignment=[
++        "out_ptr", "q_ptr", "bt_ptr", "seqlens_ptr", "cuq_ptr",
++        "k_descale_ptr", "v_descale_ptr",
++    ],
++)
++def kernel_verify_wide_balanced(
++    out_ptr, q_ptr, k_ptr, v_ptr, bt_ptr, seqlens_ptr, cuq_ptr,
++    part_o_ptr, part_ml_ptr, counter_ptr,
++    qk_scale, k_descale_ptr, v_descale_ptr,
++    bt_stride, q_s0, q_s1, o_s0, o_s1,
++    sk0, sk1, sk2, sv0, sv1, sv2,
++    num_seqs, P,
++    QL: tl.constexpr, G: tl.constexpr, HK: tl.constexpr, D: tl.constexpr,
++    PAGE: tl.constexpr, TILE: tl.constexpr, NEG: tl.constexpr, BS_PAD: tl.constexpr,
++):
++    p = tl.program_id(0)
++    h = tl.program_id(1)
++    offs_b = tl.arange(0, BS_PAD)
++    sl = tl.load(seqlens_ptr + offs_b, mask=offs_b < num_seqs, other=0).to(tl.int32)
++    nt = (sl + TILE - 1) // TILE
++    T = tl.sum(nt)
++    chunk = tl.maximum((T + P - 1) // P, 1)
++    segs = (nt + chunk - 1) // chunk
++    cum = tl.cumsum(segs, 0)
++    total = tl.sum(segs)
++    if p >= total:
++        return
++    b = tl.sum((cum <= p).to(tl.int32))
++    cum_prev = tl.sum(tl.where(offs_b < b, segs, 0))
++    n_segs_b = tl.sum(tl.where(offs_b == b, segs, 0))
++    s = p - cum_prev
++
++    BLOCK_M: tl.constexpr = QL * G
++    offs_m = tl.arange(0, BLOCK_M)
++    offs_d = tl.arange(0, D)
++    offs_t = tl.arange(0, TILE)
++    tok = offs_m // G
++    head = h * G + offs_m % G
++    q_start = tl.load(cuq_ptr + b)
++    q_len = tl.load(cuq_ptr + b + 1) - q_start
++    seq_len = tl.load(seqlens_ptr + b).to(tl.int32)
++    context = seq_len - q_len
++    row_ok = tok < q_len
++    n_tiles = tl.cdiv(seq_len, TILE)
++    t0 = s * chunk
++    t1 = tl.minimum(t0 + chunk, n_tiles)
++    t_unmasked = tl.minimum(t1, tl.maximum(t0, context // TILE))
++
++    RCP_LN2: tl.constexpr = 1.4426950408889634
++    scale2 = qk_scale * RCP_LN2 * tl.load(k_descale_ptr)
++    v_scale = tl.load(v_descale_ptr)
++    q_rows = (q_start + tok).to(tl.int64)
++    Q = tl.load(q_ptr + q_rows[:, None] * q_s0 + head[:, None] * q_s1 + offs_d[None, :],
++                mask=row_ok[:, None], other=0.0)
++    M = tl.full([BLOCK_M], float("-inf"), tl.float32)
++    L = tl.zeros([BLOCK_M], tl.float32)
++    acc = tl.zeros([BLOCK_M, D], tl.float32)
++    bt_row = bt_ptr + b.to(tl.int64) * bt_stride
++    lim = context + tok
++    if NEG == 2:
++        lim = lim + 1
++    for j in range(t0, t_unmasked):
++        acc, M, L = _tile(acc, M, L, Q, j, seq_len, lim, bt_row, k_ptr, v_ptr, h,
++                          sk0, sk1, sk2, sv0, sv1, sv2, scale2, offs_t, offs_d,
++                          PAGE, TILE, False)
++    for j in range(t_unmasked, t1):
++        acc, M, L = _tile(acc, M, L, Q, j, seq_len, lim, bt_row, k_ptr, v_ptr, h,
++                          sk0, sk1, sk2, sv0, sv1, sv2, scale2, offs_t, offs_d,
++                          PAGE, TILE, True)
++
++    # partials: [HK, P + BS_PAD, BLOCK_M, D] / [HK, P + BS_PAD, 2, BLOCK_M]
++    pbase = (h * (P + BS_PAD) + cum_prev).to(tl.int64)
++    po = part_o_ptr + (pbase + s) * (BLOCK_M * D)
++    pml = part_ml_ptr + (pbase + s) * (2 * BLOCK_M)
++    tl.store(po + offs_m[:, None] * D + offs_d[None, :], acc)
++    tl.store(pml + offs_m, M)
++    tl.store(pml + BLOCK_M + offs_m, L)
++
++    cnt_ptr = counter_ptr + b * HK + h
++    old = tl.atomic_add(cnt_ptr, 1, sem="acq_rel", scope="gpu")
++    if old == n_segs_b - 1:
++        tl.atomic_xchg(cnt_ptr, 0, sem="relaxed", scope="gpu")
++        Mt = tl.full([BLOCK_M], float("-inf"), tl.float32)
++        Lt = tl.zeros([BLOCK_M], tl.float32)
++        At = tl.zeros([BLOCK_M, D], tl.float32)
++        s_lo = 0
++        if NEG == 1:
++            s_lo = 1
++        for ss in range(s_lo, n_segs_b):
++            qo = part_o_ptr + (pbase + ss) * (BLOCK_M * D)
++            qml = part_ml_ptr + (pbase + ss) * (2 * BLOCK_M)
++            ms = tl.load(qml + offs_m, cache_modifier=".cg")
++            ls = tl.load(qml + BLOCK_M + offs_m, cache_modifier=".cg")
++            os_ = tl.load(qo + offs_m[:, None] * D + offs_d[None, :], cache_modifier=".cg")
++            mn = tl.maximum(Mt, ms)
++            mu = tl.where(mn == float("-inf"), 0.0, mn)
++            a = tl.math.exp2(Mt - mu)
++            c = tl.math.exp2(ms - mu)
++            Lt = Lt * a + ls * c
++            At = At * a[:, None] + os_ * c[:, None]
++            Mt = mn
++        res = At * (v_scale / tl.where(Lt == 0.0, 1.0, Lt))[:, None]
++        tl.store(out_ptr + q_rows[:, None] * o_s0 + head[:, None] * o_s1 + offs_d[None, :],
++                 res.to(out_ptr.dtype.element_ty), mask=row_ok[:, None])
++
++
++class VerifyBalancedWorkspace:
++    """Graph-stable partials for W_P + W_BS_PAD segments per kv head and one counter
++    per (request, kv head) for up to W_BS_PAD requests, zeroed once."""
++
++    def __init__(self, num_kv_heads, q_len, gqa, head_dim, device, p=W_P, bs_pad=W_BS_PAD):
++        bm = q_len * gqa
++        self.max_p, self.max_bs = p, bs_pad
++        n = num_kv_heads * (p + bs_pad)
++        self.part_o = torch.empty(n * bm * head_dim, dtype=torch.float32, device=device)
++        self.part_ml = torch.empty(n * 2 * bm, dtype=torch.float32, device=device)
++        self.counter = torch.zeros(bs_pad * num_kv_heads, dtype=torch.int32, device=device)
++
++
++def verify_wide_balanced(q, k, v, out, cu_seqlens_q, seqused_k, block_table, softmax_scale,
++                         k_descale, v_descale, ws, q_len, P=W_P, neg=0):
++    """As verify_wide, with the split balanced over the batch (bs <= ws.max_bs)."""
++    bs = seqused_k.shape[0]
++    _, hq, d = q.shape
++    _, page, hk, _ = k.shape
++    assert bs <= ws.max_bs and P <= ws.max_p
++    kernel_verify_wide_balanced[(P + bs, hk)](
++        out, q, k, v, block_table, seqused_k, cu_seqlens_q,
++        ws.part_o, ws.part_ml, ws.counter,
++        softmax_scale, k_descale, v_descale,
++        block_table.stride(0), q.stride(0), q.stride(1), out.stride(0), out.stride(1),
++        k.stride(0), k.stride(1), k.stride(2), v.stride(0), v.stride(1), v.stride(2),
++        bs, P,
++        QL=q_len, G=hq // hk, HK=hk, D=d, PAGE=page, TILE=TILE, NEG=neg, BS_PAD=W_BS_PAD,
++        num_warps=NUM_WARPS, num_stages=NUM_STAGES)
++    return out
++
++
++_WARMED_W = set()
++
++
++def warmup_verify_wide_balanced(num_q_heads, num_kv_heads, head_dim, page_size, q_len,
++                                q_dtype, kv_dtype, ws, device):
++    key = (num_q_heads, num_kv_heads, head_dim, page_size, q_len, q_dtype, kv_dtype,
++           str(device))
++    if key in _WARMED_W:
++        return
++    bs, ctx = 2, 300
++    pages = (ctx + q_len) // page_size + 4
++    q = torch.randn(bs * q_len, num_q_heads, head_dim, device=device, dtype=q_dtype)
++    k = torch.randn(bs * pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    v = torch.randn(bs * pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    out = torch.empty_like(q)
++    cu = torch.arange(0, (bs + 1) * q_len, q_len, dtype=torch.int32, device=device)
++    bt = torch.arange(bs * pages, dtype=torch.int32, device=device).view(bs, pages)
++    one = torch.ones(1, dtype=torch.float32, device=device)
++    for dt in (torch.int32, torch.int64):
++        sl = torch.tensor([ctx + q_len, 37 + q_len], dtype=dt, device=device)
++        verify_wide_balanced(q, k, v, out, cu, sl, bt, head_dim**-0.5, one, one, ws, q_len)
++    torch.cuda.synchronize(device)
++    _WARMED_W.add(key)
+diff --git a/python/sglang/srt/layers/attention/aiter_backend.py b/python/sglang/srt/layers/attention/aiter_backend.py
+index 4e81da12..fc57fd5a 100755
+--- a/python/sglang/srt/layers/attention/aiter_backend.py
++++ b/python/sglang/srt/layers/attention/aiter_backend.py
+@@ -649,6 +649,9 @@ class AiterAttnBackend(AttentionBackend):
+         # graph-stable and the kernel is compiled here, before serving.
+         self.use_verify_wide = False
+         self.verify_wide_ws = None
++        self.use_verify_wide_balanced = False
++        self.verify_wide_bal_ws = None
++        self._verify_wide_bal_logged = False
+         self._verify_wide_logged = False
+         if get_bool_env_var(_verify_wide.ENV_SWITCH):
+             vq = self.num_draft_tokens or 0
+@@ -688,6 +691,37 @@ class AiterAttnBackend(AttentionBackend):
+                     self.device,
+                 )
+                 self.use_verify_wide = True
++                # Design W: the split balanced over the step's context mix
++                # (SGLANG_AITER_VERIFY_WIDE_BALANCED=1), for bs <= W_BS_PAD;
++                # larger batches stay on the fixed-split kernel above.
++                if get_bool_env_var(_verify_wide.BALANCED_SWITCH):
++                    self.verify_wide_bal_ws = _verify_wide.VerifyBalancedWorkspace(
++                        self.num_kv_head,
++                        vq,
++                        self.num_head // self.num_kv_head,
++                        self.head_dim,
++                        self.device,
++                    )
++                    _verify_wide.warmup_verify_wide_balanced(
++                        self.num_head,
++                        self.num_kv_head,
++                        self.head_dim,
++                        self.page_size,
++                        vq,
++                        self.input_dtype,
++                        self.kv_cache_dtype,
++                        self.verify_wide_bal_ws,
++                        self.device,
++                    )
++                    self.use_verify_wide_balanced = True
++                    logger.info(
++                        "%s=1 on rank %d: balanced split-K wide-M verify for "
++                        "bs <= %d (P %d), kernel compiled",
++                        _verify_wide.BALANCED_SWITCH,
++                        rank,
++                        _verify_wide.W_BS_PAD,
++                        _verify_wide.W_P,
++                    )
+             logger.info(
+                 "%s=1 on rank %d: wide-M target-verify attention %s "
+                 "(heads %d/%d, head_dim %d, page %d, draft tokens %d, kv %s)",
+@@ -4435,6 +4469,39 @@ class AiterAttnBackend(AttentionBackend):
+                                 layer.layer_id,
+                                 forward_batch.seq_lens.shape[0],
+                             )
++                        if (
++                            self.use_verify_wide_balanced
++                            and forward_batch.seq_lens.shape[0]
++                            <= self.verify_wide_bal_ws.max_bs
++                        ):
++                            if not self._verify_wide_bal_logged:
++                                self._verify_wide_bal_logged = True
++                                logger.info(
++                                    "%s: dispatching full-attention target_verify "
++                                    "to the balanced wide-M verify kernel "
++                                    "(layer %d, bs %d)",
++                                    _verify_wide.BALANCED_SWITCH,
++                                    layer.layer_id,
++                                    forward_batch.seq_lens.shape[0],
++                                )
++                            _verify_wide.verify_wide_balanced(
++                                q_unified,
++                                k_unified,
++                                v_unified,
++                                o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
++                                self.forward_metadata.qo_indptr,
++                                forward_batch.seq_lens
++                                + self.forward_metadata.max_q_len,
++                                page_table,
++                                layer.scaling,
++                                k_descale,
++                                v_descale,
++                                self.verify_wide_bal_ws,
++                                self.num_draft_tokens,
++                            )
++                            return o.view(
++                                -1, layer.tp_q_head_num * layer.v_head_dim
++                            )
+                         _verify_wide.verify_wide(
+                             q_unified,
+                             k_unified,
+-- 
+2.34.1

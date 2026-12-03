@@ -1,0 +1,26 @@
+[
+ {
+  "iteration": 5,
+  "line": "[arbor] KEEP: m-attn-prefill-kernel.a.s4: put design A's packed prefill kernel in the tree (sglang/kernels/ops/attention/prefill_packed_attention.py), dispatched from the aiter backend's full-attention extend path behind SGLANG_AITER_PREFILL_PACKED (default off); both tiles are compiled at init so nothing JITs after healthy, every rank logs the switch, it matches stock at \u226554 dB and the served-tree smoke test is correct; step 4 of the plan, and S5 (the A/B at C16 with the switch on) buys the ~0.5 gap share of full-attention prefill \u2192 11664.66276"
+ },
+ {
+  "iteration": 9,
+  "line": "[arbor] KEEP: m-attn-prefill-kernel.a.s5 \u2014 turned on design A's packed prefill kernel (SGLANG_AITER_PREFILL_PACKED=1 in arbor/config.json) for the C16 A/B (iteration 6 measured +4.7 % before its short-prompt revert, which came from the harness re-probing the warm process). Also landed, off by default, the FMA-fused softmax body of the same kernel (SGLANG_AITER_PREFILL_PACKED_FMA). It runs 0.89-0.92x design A in-tree, SNR \u226554 dB, with zero JIT after healthy, every rank logging it, and correct smoke output; the measured arm runs design A only. The declared switch also makes the harness's S4 serv"
+ },
+ {
+  "iteration": 13,
+  "line": "[arbor] KEEP: m-moe-prefill-kernel.a.s4 \u2014 put design A (a16w4 2-stage MXFP4 MoE with the store-once stage 2) in the tree behind SGLANG_MUSE_MOE_A16W4, default off. With the switch on, all 60 MXFP4 layers are preshuffled at load, every kernel is compiled before healthy, and prefill and decode both go through a16w4 (a second layout doesn't fit in memory). Offline: \u226573.3 dB vs stock with NaN poisoning, negative control fires 14/14, CUDA graphs replay bit-identical, 0 JIT after warmup. TP4 smoke: all 4 ranks log the switch, 0 new cache files after healthy, retrieval 3/3, arithmetic 16/16. Step 4 o"
+ },
+ {
+  "iteration": 15,
+  "line": "[arbor] KEEP: m-moe-prefill-kernel.a.s5 \u2014 turned on design A's a16w4 MXFP4 MoE (SGLANG_MUSE_MOE_A16W4=1 in arbor/config.json) for the C16 A/B (iteration 14 measured 13,474.6 tok/s/GPU, +11.5%; its short-prompt revert came from the harness re-asking the warm first server, and 3 fresh boots agree 32/32 with each other and with iteration 14's first probe). Also landed, off by default, tile_m 16 for a16w4 batches of 32 tokens or fewer (SGLANG_MUSE_MOE_A16W4_M16): \u226570.6 dB, negative control 14/14, 0 JIT, all ranks log it, smoke correct. It is a decode gain of 0.85x/0.74x at T=8/32, and declaring it"
+ },
+ {
+  "iteration": 21,
+  "line": "[arbor] KEEP: m-attn-verify-kernel.f.s4 \u2014 step 4 of the plan: put design F (wide-M split-K verify attention, segment merge fused into one launch per layer) in the tree behind SGLANG_AITER_VERIFY_WIDE, default off, dispatched from the aiter backend's full-attention target_verify path. The kernel is compiled and its workspace allocated at init, so nothing JITs after healthy, and every rank logs the switch. In-tree it matches stock at \u226551.3 dB with the negative control firing 15/15, and runs the 16 graph-captured layers in 8.15 ms vs 20.44 ms at 17 requests. The TP4 smoke serve is correct (retrie"
+ },
+ {
+  "iteration": 22,
+  "line": "[arbor] KEEP: m-attn-verify-kernel.f.s5 \u2014 turned on design F's wide-M split-K verify attention (SGLANG_AITER_VERIFY_WIDE=1 in arbor/config.json) for the C16 A/B; S3 priced it at 16.3->7.4 ms of the verify region per decode step. Also m-attn-verify-kernel.w.s4: landed design W (the split balanced over the step's context mix, same tile) behind SGLANG_AITER_VERIFY_WIDE_BALANCED, default off, for bs <= 32. It matches stock at >=51.1 dB, the negative control fires 16/16, nothing compiles after warmup, every rank logs it and the TP4 smoke serve is correct. The declared switch also makes the harness "
+ }
+]

@@ -1,0 +1,60 @@
+{
+ "cell_dir": "/shared_nfs/qiangh/arbor_ab/runs/20261201-074122_619dd4ce_abbase-musespark-c16/muse_spark__c16_tput",
+ "left_out": [
+  [
+   "before/server.log",
+   3159291,
+   "server log (skipped)"
+  ],
+  [
+   "after/server.log",
+   3524984,
+   "server log (skipped)"
+  ],
+  [
+   "sessions/full/checkpoints/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/invocations/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/reports/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/root_baseline/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/runs/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/revisit/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/kernel_lane/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/launcher/",
+   null,
+   "checkpoints / traces / transcripts / bench dirs (skipped)"
+  ],
+  [
+   "sessions/full/iter_*/ (24 dirs)",
+   null,
+   "only the KEEP iterations' small files are taken"
+  ]
+ ]
+}

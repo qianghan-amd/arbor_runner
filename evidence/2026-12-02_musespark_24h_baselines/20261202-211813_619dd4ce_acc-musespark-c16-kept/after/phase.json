@@ -1,0 +1,14 @@
+{
+  "phase": "after",
+  "started_at": "2026-12-02T21:20:38Z",
+  "ended_at": "2026-12-02T22:30:52Z",
+  "tree": "34a441c45a347ff73c048dba84fd35639d2d56e5 kept tree (scripts/export_kept_tree.py)",
+  "launch_from": "kept",
+  "node": "crsuse2-m2m-v3-036",
+  "job": "374644",
+  "duration_s": 3600,
+  "gsm8k_questions": 1319,
+  "concurrencies": [
+    16
+  ]
+}

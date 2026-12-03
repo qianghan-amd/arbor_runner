@@ -1,0 +1,202 @@
+From a8fac18fd3af28acb73314cd03226c59165ad965 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 21:46:34 +0000
+Subject: [PATCH] =?UTF-8?q?iter-15:=20m-moe-prefill-kernel.a.s5=20?=
+ =?UTF-8?q?=E2=80=94=20turned=20on=20design=20A's=20a16w4=20MXFP4=20MoE=20?=
+ =?UTF-8?q?(SGLANG=5FMUSE=5FMOE=5FA16W4=3D1=20in=20arbor/config.json)=20fo?=
+ =?UTF-8?q?r=20the=20C16=20A/B=20(iteration=2014=20measured=2013,474.6=20t?=
+ =?UTF-8?q?ok/s/GPU,=20+11.5%;=20its=20short-prompt=20revert=20came=20from?=
+ =?UTF-8?q?=20the=20harness=20re-asking=20the=20warm=20first=20server,=20a?=
+ =?UTF-8?q?nd=203=20fresh=20boots=20agree=2032/32=20with=20each=20other=20?=
+ =?UTF-8?q?and=20with=20iteration=2014's=20first=20probe).=20Also=20landed?=
+ =?UTF-8?q?,=20off=20by=20default,=20tile=5Fm=2016=20for=20a16w4=20batches?=
+ =?UTF-8?q?=20of=2032=20tokens=20or=20fewer=20(SGLANG=5FMUSE=5FMOE=5FA16W4?=
+ =?UTF-8?q?=5FM16):=20=E2=89=A570.6=20dB,=20negative=20control=2014/14,=20?=
+ =?UTF-8?q?0=20JIT,=20all=20ranks=20log=20it,=20smoke=20correct.=20It=20is?=
+ =?UTF-8?q?=20a=20decode=20gain=20of=200.85x/0.74x=20at=20T=3D8/32,=20and?=
+ =?UTF-8?q?=20declaring=20it=20makes=20the=20S4=20serve=20stop=20the=20ser?=
+ =?UTF-8?q?ver=20so=20the=20short-prompt=20check=20gets=20a=20fresh=20proc?=
+ =?UTF-8?q?ess.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ arbor/config.json                             |  3 +-
+ eval/determinism/boots_moe.sh                 | 13 ++++++
+ eval/s4_smoke/launch_moe_m16.sh               | 31 ++++++++++++++
+ .../srt/rocm_muse_spark/muse_moe_a16w4.py     | 41 ++++++++++++++++---
+ 4 files changed, 81 insertions(+), 7 deletions(-)
+ create mode 100644 eval/determinism/boots_moe.sh
+ create mode 100644 eval/s4_smoke/launch_moe_m16.sh
+
+diff --git a/arbor/config.json b/arbor/config.json
+index 625eef5c..186c3de4 100644
+--- a/arbor/config.json
++++ b/arbor/config.json
+@@ -25,7 +25,8 @@
+     "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+     "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+     "GPU_COUNT": "4",
+-    "SGLANG_AITER_PREFILL_PACKED": "1"
++    "SGLANG_AITER_PREFILL_PACKED": "1",
++    "SGLANG_MUSE_MOE_A16W4": "1"
+   },
+   "server_flags": "--tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics"
+ }
+diff --git a/eval/determinism/boots_moe.sh b/eval/determinism/boots_moe.sh
+new file mode 100644
+index 00000000..b5024379
+--- /dev/null
++++ b/eval/determinism/boots_moe.sh
+@@ -0,0 +1,13 @@
++#!/bin/bash
++# boots.sh TAG N PACKED : N fresh server boots, probe each once
++TAG=$1; N=$2; PACKED=$3
++D=/workspace/sessions/full/iter_15/insitu
++for i in $(seq 1 $N); do
++  L=$D/server_${TAG}_$i.log
++  ( cd /sgl-workspace/sglang && PACKED=$PACKED setsid bash eval/s4_smoke/launch_moe.sh > $L 2>&1 & )
++  until grep -q "fired up\|Traceback" $L; do sleep 5; done
++  NOFLUSH=${NOFLUSH:-0} python3 /sgl-workspace/sglang/eval/determinism/probe.py /workspace/sessions/full/short_prompts/prompts.json $D/${TAG}_$i.json ${ROUNDS:-0}
++  pkill -f "m sglang.launch_server"; sleep 25
++  while pgrep -f "m sglang.launch_server" >/dev/null; do pkill -9 -f "m sglang.launch_server"; sleep 5; done
++  sleep 10
++done
+diff --git a/eval/s4_smoke/launch_moe_m16.sh b/eval/s4_smoke/launch_moe_m16.sh
+new file mode 100644
+index 00000000..b3b07917
+--- /dev/null
++++ b/eval/s4_smoke/launch_moe_m16.sh
+@@ -0,0 +1,31 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++export SGLANG_MUSE_MOE_A16W4=1
++export SGLANG_MUSE_MOE_A16W4_M16=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
+index 244340e3..3e3ae2bc 100644
+--- a/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
++++ b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
+@@ -28,6 +28,13 @@ import torch
+ logger = logging.getLogger(__name__)
+ 
+ ENV_SWITCH = "SGLANG_MUSE_MOE_A16W4"
++# Opt-in (default off, needs ENV_SWITCH): small decode/verify batches (M <= SMALL_M_MAX
++# tokens) use tile_m 16 in sorting and both stages.  iter_12/moe_a_decode.json,
++# graph-captured over 8 rotating layers: T=8 0.95x -> 0.85x stock, T=32 0.81x -> 0.74x,
++# T=1 2.04x -> 1.55x, equal at T=16/64/128; identical output (same K order per row).
++ENV_SMALL_M = "SGLANG_MUSE_MOE_A16W4_M16"
++SMALL_M_MAX = 32
++SMALL_TILE_M = 16
+ 
+ # eval/moe_prefill_a.py DEFAULT_CFG (iterations 11-12 sweeps): tile_m 32, tile_k 128 in
+ # both stages, N 128 / 256, cached W loads, stage-2 XCD M-group swizzle 4, STORE epilog.
+@@ -59,6 +66,16 @@ def _rank() -> int:
+     )
+ 
+ 
++def small_m_enabled() -> bool:
++    return os.environ.get(ENV_SMALL_M, "0").strip().lower() in ("1", "true", "yes", "on")
++
++
++def _tile_m(M: int) -> int:
++    if M <= SMALL_M_MAX and small_m_enabled():
++        return SMALL_TILE_M
++    return CFG["tile_m"]
++
++
+ def supported(E: int, H: int, I: int) -> bool:
+     c = CFG
+     return (
+@@ -150,6 +167,13 @@ def muse_moe_a16w4(
+             "%s=1 on rank %d: Muse MoE dispatches to a16w4 (first call M=%d, E=%d/%d, H=%d, I=%d)",
+             ENV_SWITCH, _rank(), M, E, num_experts_total, H, I,
+         )
++    tile_m = _tile_m(M)
++    if tile_m != c["tile_m"] and "small_m" not in _logged:
++        _logged.add("small_m")
++        logger.info(
++            "%s=1 on rank %d: a16w4 MoE uses tile_m %d for M <= %d (first call M=%d)",
++            ENV_SMALL_M, _rank(), tile_m, SMALL_M_MAX, M,
++        )
+     if M >= 1024 and "prefill" not in _logged:
+         _logged.add("prefill")
+         logger.info(
+@@ -164,15 +188,15 @@ def muse_moe_a16w4(
+         num_experts_total,
+         H,
+         torch.bfloat16,
+-        c["tile_m"],
++        tile_m,
+         expert_mask=expert_mask(num_experts_total, int(local_expert_start), E, dev),
+     )
+-    inter = torch.empty(seid.numel() * c["tile_m"], I, dtype=torch.bfloat16, device=dev)
++    inter = torch.empty(seid.numel() * tile_m, I, dtype=torch.bfloat16, device=dev)
+     flydsl_a16w4_gemm1(
+         a_bf16=hidden_states, w1_u8=w13s, w1_scale_u8=s13s.view(-1),
+         sorted_expert_ids=seid, cumsum_tensor=nvalid, m_indices=sid,
+         inter_sorted_bf16=inter, n_tokens=M, NE=E, D_HIDDEN=H, D_INTER=I, topk=topk,
+-        tile_m=c["tile_m"], tile_n=c["tile_n1"], tile_k=c["tile_k1"],
++        tile_m=tile_m, tile_n=c["tile_n1"], tile_k=c["tile_k1"],
+         k_wave=c["k_wave1"], b_nt=c["b_nt1"], xcd_swizzle=c["xcd1"], act="silu",
+     )
+     # Rows of non-local routes stay unwritten; the finalize reads local routes only.
+@@ -180,7 +204,7 @@ def muse_moe_a16w4(
+     gemm2_store(
+         inter_sorted_bf16=inter, w2_u8=w2s, w2_scale_u8=s2s.view(-1),
+         sorted_expert_ids=seid, cumsum_tensor=nvalid, sorted_ids=sid, flat_out=y,
+-        n_tokens=M, NE=E, D_HIDDEN=H, D_INTER=I, topk=topk, tile_m=c["tile_m"],
++        n_tokens=M, NE=E, D_HIDDEN=H, D_INTER=I, topk=topk, tile_m=tile_m,
+         tile_n=c["tile_n2"], tile_k=c["tile_k2"], b_nt=c["b_nt2"],
+         xcd_swizzle=c["xcd2"],
+     )
+@@ -202,13 +226,18 @@ def warmup(experts, num_experts_total, local_expert_start, top_k, post_norm_weig
+            eps, post_norm_gain, has_norm) -> None:
+     """Compile every kernel of the path (sorting, both stages, finalize) before serving.
+ 
+-    The token count is a runtime argument of every kernel, so one call per distinct
+-    (finalize variant) compiles everything the server will dispatch.
++    The token count is a runtime argument of every kernel, so one call per tile_m
++    (M=8 takes the small tile when ENV_SMALL_M is on, M=257 the default) compiles
++    everything the server will dispatch.
+     """
+     dev = experts.w13_weight.device
+     E = experts.w13_weight.shape[0]
+     H = experts.w2_weight.shape[1]
+     expert_mask(num_experts_total, int(local_expert_start), E, dev)
++    if small_m_enabled() and "small_m_warmup" not in _logged:
++        _logged.add("small_m_warmup")
++        logger.info("%s=1 on rank %d: compiling the tile_m %d a16w4 MoE kernels at load",
++                    ENV_SMALL_M, _rank(), SMALL_TILE_M)
+     for M in (8, 257):
+         g = torch.Generator(device=dev).manual_seed(M)
+         x = torch.randn(M, H, device=dev, dtype=torch.bfloat16, generator=g) * 0.1
+-- 
+2.34.1

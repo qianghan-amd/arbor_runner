@@ -1,0 +1,10 @@
+{
+ "cell_dir": "/shared_nfs/qiangh/arbor_ab/runs/20261202-211813_619dd4ce_acc-musespark-c16-kept/muse_spark__c16_tput",
+ "left_out": [
+  [
+   "after/server.log",
+   3939347,
+   "server log (skipped)"
+  ]
+ ]
+}

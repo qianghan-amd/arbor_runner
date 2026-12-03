@@ -1,0 +1,13 @@
+{
+ "container": "74eeb213ff9291f1ecccb5d8f9ac1f0f29f29c27ca542c9d8d45eba530eedf5f",
+ "trees": {
+  "/sgl-workspace/aiter/aiter": "27e77606fdc7d00d0da11fd80ceac79bb0474f2c",
+  "/opt/venv/lib/python3.10/site-packages/flydsl": "b7b14d3df4522a363093f842ea458a04f3f2d858"
+ },
+ "started_in": "74eeb213ff9291f1ecccb5d8f9ac1f0f29f29c27ca542c9d8d45eba530eedf5f",
+ "submodules": {
+  "/sgl-workspace/aiter/aiter": {
+   "3rdparty/composable_kernel": "e5cc80dcfc36e51a"
+  }
+ }
+}

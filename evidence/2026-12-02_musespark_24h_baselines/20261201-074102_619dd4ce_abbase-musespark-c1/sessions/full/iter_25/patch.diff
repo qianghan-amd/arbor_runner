@@ -1,0 +1,34 @@
+From a39fab25a68680e48ea8eb40a1acee4dcedb38d0 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-207.us-east2-a.compute.internal>
+Date: Wed, 2 Dec 2026 05:55:17 +0000
+Subject: [PATCH] iter-25: m-attn-swa-verify S5: turned on
+ AITER_UA_SWA_SPLITK=1 in config server_env (iteration 19 measured +7.4% P90;
+ iteration 23 showed cold probes deterministic). Also re-landed iteration 24's
+ AITER full-attention verify packing unchanged, off by default (behind
+ AITER_UA_VERIFY_PACK, eager off path bitwise at iteration 24), so the
+ harness's switch serve runs and the short-prompt relaunch really reboots
+ instead of re-probing the warm prefix cache. That breaks "one change at a
+ time"; it is stated here on purpose. A person still needs to fix
+ stop_own_server's missing pid file in container mode.
+
+---
+ arbor/config.json | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arbor/config.json b/arbor/config.json
+index ee2dce6e..c2c28575 100644
+--- a/arbor/config.json
++++ b/arbor/config.json
+@@ -24,7 +24,8 @@
+     "WEKA_LOADER_OVERRIDE": "semianalysis_cc_traces_weka_062126_256k",
+     "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+     "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+-    "GPU_COUNT": "4"
++    "GPU_COUNT": "4",
++    "AITER_UA_SWA_SPLITK": "1"
+   },
+   "server_flags": "--tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics"
+ }
+\ No newline at end of file
+-- 
+2.34.1

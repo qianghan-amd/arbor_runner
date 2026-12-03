@@ -1,0 +1,2295 @@
+From 8d1f34ba03395f99157e0122eda6da50f1b926cd Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-207.us-east2-a.compute.internal>
+Date: Wed, 2 Dec 2026 03:21:14 +0000
+Subject: [PATCH] =?UTF-8?q?iter-22:=20m-attn-swa-verify=20=E2=80=94=20re-l?=
+ =?UTF-8?q?anded=20iteration=2021's=20AITER=20SWA=20verify=203D=20split-K?=
+ =?UTF-8?q?=20change=20unchanged,=20behind=20AITER=5FUA=5FSWA=5FSPLITK=20(?=
+ =?UTF-8?q?off=20by=20default,=20graph-captured=20calls=20only,=20one=20lo?=
+ =?UTF-8?q?g=20line=20per=20rank=20naming=20the=20switch);=20with=20it=20o?=
+ =?UTF-8?q?ff=20the=20output=20is=207/7=20bitwise=20equal=20to=20HEAD,=20r?=
+ =?UTF-8?q?e-checked=20this=20turn,=20so=20iteration=2021's=20-2.7%=20was?=
+ =?UTF-8?q?=20noise.=20This=20is=20step=204=20of=20the=20plan;=20the=20nex?=
+ =?UTF-8?q?t=20step=20turns=20the=20switch=20on=20for=20~1.4=20ms=20per=20?=
+ =?UTF-8?q?verify=20step=20(+7.4%=20P90=20at=20iteration=2019).=20A=20pers?=
+ =?UTF-8?q?on=20needs=20to=20fix=20the=20short-prompt=20relaunch,=20which?=
+ =?UTF-8?q?=20only=20reboots=20after=20a=20switch=20serve=20(112=20s=20ver?=
+ =?UTF-8?q?sus=201.0=20s),=20before=20any=20S5=20or=20WIN=20can=20pass.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/swa_verify/c5_aiter_swa_verify_3d.diff |  73 +++
+ eval/swa_verify/eval_swa_verify_attn.py     | 166 +++++
+ eval/swa_verify/iter21/graph_check.py       |  63 ++
+ eval/swa_verify/iter21/graph_switch0.json   | 146 +++++
+ eval/swa_verify/iter21/graph_switch1.json   | 146 +++++
+ eval/swa_verify/iter21/offpath_bitwise.py   |  34 +
+ eval/swa_verify/iter21/summary.json         |  10 +
+ eval/swa_verify/iter21/switch0.json         | 344 +++++++++++
+ eval/swa_verify/iter21/switch1.json         | 357 +++++++++++
+ eval/swa_verify/iter22/offpath.txt          |   9 +
+ eval/swa_verify/iter22_aiter.diff           | 170 +++++
+ eval/swa_verify/swa_w2047.json              | 651 ++++++++++++++++++++
+ 12 files changed, 2169 insertions(+)
+ create mode 100644 eval/swa_verify/c5_aiter_swa_verify_3d.diff
+ create mode 100644 eval/swa_verify/eval_swa_verify_attn.py
+ create mode 100644 eval/swa_verify/iter21/graph_check.py
+ create mode 100644 eval/swa_verify/iter21/graph_switch0.json
+ create mode 100644 eval/swa_verify/iter21/graph_switch1.json
+ create mode 100644 eval/swa_verify/iter21/offpath_bitwise.py
+ create mode 100644 eval/swa_verify/iter21/summary.json
+ create mode 100644 eval/swa_verify/iter21/switch0.json
+ create mode 100644 eval/swa_verify/iter21/switch1.json
+ create mode 100644 eval/swa_verify/iter22/offpath.txt
+ create mode 100644 eval/swa_verify/iter22_aiter.diff
+ create mode 100644 eval/swa_verify/swa_w2047.json
+
+diff --git a/eval/swa_verify/c5_aiter_swa_verify_3d.diff b/eval/swa_verify/c5_aiter_swa_verify_3d.diff
+new file mode 100644
+index 00000000..af76432a
+--- /dev/null
++++ b/eval/swa_verify/c5_aiter_swa_verify_3d.diff
+@@ -0,0 +1,73 @@
++diff --git a/aiter/ops/triton/_triton_kernels/attention/unified_attention.py b/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
++index 3cd63005c..2c28385a8 100644
++--- a/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
+++++ b/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
++@@ -641,6 +641,32 @@ def kernel_unified_attention_3d(
++     # this prefix can be skipped)
++     num_tiles = cdiv_fn(max_seq_prefix_len, TILE_SIZE)
++ 
+++    # Tiles of this segment. Default: split [0, seq_len) evenly.
+++    seg_tile_lo = segm_idx * tiles_per_segment
+++    seg_tile_hi = tl.minimum((segm_idx + 1) * tiles_per_segment, num_tiles)
+++    if SLIDING_WINDOW > 0:
+++        # Sliding-window tile pruning, as in the 2D kernel: only the tiles
+++        # [tile_start, tile_end) hold keys that a query row of this Q-block may
+++        # attend to. Split those tiles (not the whole sequence) over the
+++        # segments, so every segment does useful work. Use exactly the
+++        # act_num_segments segments that reduce_segments reads (it derives them
+++        # from seq_len); a segment with no tile writes M=-inf, L=1, acc=0,
+++        # which the reduce weights by exp2(-inf) = 0.
+++        qpos_lo = q_block_local_idx * BLOCK_Q
+++        qpos_hi = tl.minimum(
+++            qpos_lo + (BLOCK_M - 1) // num_queries_per_kv,
+++            cur_batch_query_len - 1,
+++        )
+++        first_allowed_key = context_len + qpos_lo - SLIDING_WINDOW + 1
+++        last_allowed_key = context_len + qpos_hi
+++        tile_start = tl.maximum(0, first_allowed_key // TILE_SIZE)
+++        tile_end = tl.minimum((last_allowed_key // TILE_SIZE) + 1, num_tiles)
+++        num_win_tiles = tl.maximum(tile_end - tile_start, 0)
+++        act_num_segments = cdiv_fn(seq_len, tiles_per_segment * TILE_SIZE)
+++        win_tiles_per_segment = cdiv_fn(num_win_tiles, act_num_segments)
+++        seg_tile_lo = tile_start + segm_idx * win_tiles_per_segment
+++        seg_tile_hi = tl.minimum(seg_tile_lo + win_tiles_per_segment, tile_end)
+++
++     KV_cache_modifier: tl.constexpr = ".cg" if ALL_DECODE else ""
++     if q_descale_ptr is not None:
++         q_descale = tl.load(q_descale_ptr)
++@@ -662,10 +688,7 @@ def kernel_unified_attention_3d(
++         out_factor = out_factor / tl.load(out_scale_ptr)
++ 
++     # iterate through tiles within current segment
++-    for j in range(
++-        segm_idx * tiles_per_segment,
++-        min((segm_idx + 1) * tiles_per_segment, num_tiles),
++-    ):
+++    for j in range(seg_tile_lo, seg_tile_hi):
++         seq_offset = j * TILE_SIZE + offs_t
++         if TILE_SIZE == BLOCK_SIZE:
++             tile_mask = tl.full((1,), 1, dtype=tl.int1)
++diff --git a/aiter/ops/triton/attention/unified_attention.py b/aiter/ops/triton/attention/unified_attention.py
++index a1b2e3b0e..a4064ea9b 100644
++--- a/aiter/ops/triton/attention/unified_attention.py
+++++ b/aiter/ops/triton/attention/unified_attention.py
++@@ -364,6 +364,19 @@ def use_2d_kernel(
++     if all_decode and sliding_window > 0:
++         return False
++ 
+++    # Sliding-window speculative verify (a few query tokens per sequence, e.g.
+++    # 8 draft tokens) has the same problem: the 2D grid is only
+++    # (q_len / BLOCK_Q + 1) x num_kv_heads programs (20 at bs 1, 8 tokens,
+++    # 4 kv heads), each walking the whole window. The 3D kernel splits the
+++    # window's tiles over its segments (sliding-window tile pruning in
+++    # kernel_unified_attention_3d), so it fills the GPU and reads the same KV.
+++    if (
+++        sliding_window > 0
+++        and max_seqlen_q <= 16
+++        and num_2d_prgms < target_num_prgms
+++    ):
+++        return False
+++
++     if head_size >= 512 and not get_arch().is_rdna and not all_decode:
++         return True
++ 
+diff --git a/eval/swa_verify/eval_swa_verify_attn.py b/eval/swa_verify/eval_swa_verify_attn.py
+new file mode 100644
+index 00000000..60b0e9f3
+--- /dev/null
++++ b/eval/swa_verify/eval_swa_verify_attn.py
+@@ -0,0 +1,166 @@
++"""Microbench + correctness: sliding-window (SWA) attention for DFlash verify on Muse Spark Open at TP4
++(per rank 32 q heads, 4 kv heads, head_dim 64, page 16, FP8 e4m3 KV, bf16 q, window 2048 -> (2047, 0)).
++
++Modes (same aiter unified_attention entry, dispatch forced by monkeypatching):
++  2d       kernel_unified_attention_2d (what verify served before iteration 7)
++  3d       the new default dispatch (3d split-K kernel with sliding-window tile pruning)
++  3d_nsN   3d with NUM_SEGMENTS_PER_SEQ forced to N
++Correctness: max abs err vs an fp32 torch reference (causal + window mask) on every query row; a negative
++control (window ignored in the reference) must show a large error.
++Timing: one CUDA graph of --calls calls, replayed --reps times; median us per call.
++Usage: ROCR_VISIBLE_DEVICES=4 python3 eval_swa_verify_attn.py --out r.json [--seed 1234] [--ns 4,8,16,32,64]
++"""
++import argparse, json, math, statistics
++import torch
++
++ap = argparse.ArgumentParser()
++ap.add_argument("--out", required=True)
++ap.add_argument("--seed", type=int, default=1234)
++ap.add_argument("--calls", type=int, default=50)
++ap.add_argument("--reps", type=int, default=7)
++ap.add_argument("--ns", default="4,8,16,32,64")
++ap.add_argument("--window", type=int, default=2048)
++args = ap.parse_args()
++
++import aiter.ops.triton.attention.unified_attention as UA
++from aiter.ops.triton.attention.unified_attention import unified_attention
++
++HQ, HKV, D, PAGE = 32, 4, 64, 16
++SCALE = D ** -0.5
++FP8 = torch.float8_e4m3fn
++dev = "cuda"
++torch.manual_seed(args.seed)
++W = args.window
++
++orig_use2d, orig_sel3d = UA.use_2d_kernel, UA.select_3d_config
++state = {"mode": "3d", "ns": None, "used": None}
++
++
++def use2d(*a, **k):
++    r = True if state["mode"] == "2d" else orig_use2d(*a, **k)
++    state["used"] = "2d" if r else "3d"
++    return r
++
++
++def sel3d(*a, **k):
++    ac, rc = orig_sel3d(*a, **k)
++    if state["ns"]:
++        ac = dict(ac); rc = dict(rc)
++        ac["NUM_SEGMENTS_PER_SEQ"] = rc["NUM_SEGMENTS_PER_SEQ"] = state["ns"]
++    state["ns_used"] = ac["NUM_SEGMENTS_PER_SEQ"]
++    return ac, rc
++
++
++UA.use_2d_kernel, UA.select_3d_config = use2d, sel3d
++
++
++def make_case(q_lens, ctxs):
++    seqs = [c + q for c, q in zip(ctxs, q_lens)]
++    maxpages = max(math.ceil(s / PAGE) for s in seqs) + 2  # page table width as in serving (graph-static)
++    pool = sum(math.ceil(s / PAGE) for s in seqs) + 64
++    k = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8)
++    v = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8)
++    perm = torch.randperm(pool, device=dev).to(torch.int32)
++    bt = torch.zeros(len(seqs), maxpages, dtype=torch.int32, device=dev)
++    off = 0
++    for i, s in enumerate(seqs):
++        n = math.ceil(s / PAGE); bt[i, :n] = perm[off:off + n]; off += n
++    q = torch.randn(sum(q_lens), HQ, D, device=dev, dtype=torch.bfloat16)
++    cu = torch.tensor([0] + list(itertools_acc(q_lens)), dtype=torch.int32, device=dev)
++    sl = torch.tensor(seqs, dtype=torch.int32, device=dev)
++    kd = torch.tensor([0.9], device=dev); vd = torch.tensor([1.1], device=dev)
++    return dict(q=q, k=k, v=v, bt=bt, cu=cu, sl=sl, kd=kd, vd=vd, q_lens=q_lens, ctxs=ctxs, seqs=seqs,
++                max_k=maxpages * PAGE)
++
++
++def itertools_acc(xs):
++    t = 0
++    for x in xs:
++        t += x; yield t
++
++
++def call(c, o):
++    unified_attention(q=c["q"], k=c["k"].view(-1, PAGE, HKV, D), v=c["v"].view(-1, PAGE, HKV, D), out=o,
++                      cu_seqlens_q=c["cu"], max_seqlen_q=max(c["q_lens"]), seqused_k=c["sl"],
++                      max_seqlen_k=c["max_k"], softmax_scale=SCALE, causal=True, window_size=(W - 1, 0),
++                      block_table=c["bt"], softcap=0, q_descale=None, k_descale=c["kd"], v_descale=c["vd"])
++
++
++def reference(c, window=True):
++    outs = []
++    kf = c["k"].float() * c["kd"]; vf = c["v"].float() * c["vd"]
++    q0 = 0
++    for i, (ql, ctx, s) in enumerate(zip(c["q_lens"], c["ctxs"], c["seqs"])):
++        lo = max(0, ctx - W + 1) if window else 0
++        lo = (lo // PAGE) * PAGE
++        pages = c["bt"][i, lo // PAGE: math.ceil(s / PAGE)].long()
++        idx = (pages[:, None] * PAGE + torch.arange(PAGE, device=dev)[None]).reshape(-1)
++        pos = torch.arange(lo, lo + idx.numel(), device=dev)
++        keep = pos < s
++        idx, pos = idx[keep], pos[keep]
++        K = kf[idx]; V = vf[idx]  # [n, HKV, D]
++        q = c["q"][q0:q0 + ql].float()  # [ql, HQ, D]
++        qpos = ctx + torch.arange(ql, device=dev)
++        m = pos[None, :] <= qpos[:, None]
++        if window:
++            m &= (qpos[:, None] - pos[None, :]) < W
++        Kx = K.repeat_interleave(HQ // HKV, dim=1); Vx = V.repeat_interleave(HQ // HKV, dim=1)
++        S = torch.einsum("qhd,khd->hqk", q, Kx) * SCALE
++        S = S.masked_fill(~m[None], float("-inf"))
++        P = torch.softmax(S, dim=-1)
++        outs.append(torch.einsum("hqk,khd->qhd", P, Vx))
++        q0 += ql
++    return torch.cat(outs)
++
++
++def bench(c, o):
++    call(c, o); torch.cuda.synchronize()
++    g = torch.cuda.CUDAGraph()
++    s = torch.cuda.Stream()
++    with torch.cuda.stream(s):
++        call(c, o)
++        with torch.cuda.graph(g, stream=s):
++            for _ in range(args.calls):
++                call(c, o)
++    torch.cuda.synchronize()
++    ts = []
++    for _ in range(args.reps):
++        a = torch.cuda.Event(enable_timing=True); b = torch.cuda.Event(enable_timing=True)
++        a.record(); g.replay(); b.record(); torch.cuda.synchronize()
++        ts.append(a.elapsed_time(b) * 1e3 / args.calls)
++    return statistics.median(ts)
++
++
++CASES = [  # (q_lens, ctxs) -- ctx = cached tokens before the draft block
++    ([8], [100]), ([8], [1500]), ([8], [2040]), ([8], [2100]), ([8], [5000]), ([8], [41000]),
++    ([8], [130000]), ([8], [150000]), ([8], [250000]),
++    ([1], [130000]), ([4], [60000]), ([16], [90000]),
++    ([8, 8, 8, 8], [700, 30000, 120000, 2050]),
++    ([8] * 16, [1000 + 9000 * i for i in range(16)]),
++]
++res = []
++for ql, cx in CASES:
++    c = make_case(ql, cx)
++    ref = reference(c); ref_nw = reference(c, window=False)
++    row = {"q_lens": ql, "ctxs": cx}
++    modes = [("2d", None), ("3d", None)] + [("3d", int(n)) for n in args.ns.split(",") if n]
++    for mode, ns in modes:
++        state["mode"], state["ns"] = mode, ns
++        o = torch.zeros_like(c["q"])
++        call(c, o); torch.cuda.synchronize()
++        err = (o.float() - ref).abs().max().item()
++        name = mode if ns is None else f"3d_ns{ns}"
++        used = state["used"]
++        if mode == "3d" and used == "2d" and ns is not None:
++            continue
++        us = bench(c, o)
++        nan = bool(torch.isnan(o).any().item())
++        r = {"us": round(us, 2), "max_abs_err": err, "nan": nan, "kernel": used}
++        if used == "3d":
++            r["ns"] = state["ns_used"]
++        if name == "2d":
++            r["neg_ctrl_err_vs_nowindow_ref"] = (o.float() - ref_nw).abs().max().item()
++        row[name] = r
++    print(json.dumps(row), flush=True)
++    res.append(row)
++json.dump({"args": vars(args), "device": torch.cuda.get_device_name(), "cases": res}, open(args.out, "w"), indent=1)
+diff --git a/eval/swa_verify/iter21/graph_check.py b/eval/swa_verify/iter21/graph_check.py
+new file mode 100644
+index 00000000..d05e86b2
+--- /dev/null
++++ b/eval/swa_verify/iter21/graph_check.py
+@@ -0,0 +1,63 @@
++"""AITER_UA_SWA_SPLITK graph-path check (iter 21). Builds served-shape cases (32 q / 4 kv heads, hd 64, page 16,
++fp8 KV, bf16 q), and for each: an eager call, then a CUDA graph whose FIRST call of the kernel happens inside
++capture (cold Triton cache via TRITON_CACHE_DIR), replayed. Reports per case: which kernel each path took,
++bitwise eager vs HEAD (saved by offpath_bitwise-like --save), max abs err of the graph output vs an fp32 windowed
++reference, and the negative control (reference without the window). Writes JSON to argv[1]."""
++import sys, json, math, torch
++import aiter.ops.triton.attention.unified_attention as UA
++from aiter.ops.triton.attention.unified_attention import unified_attention
++HQ, HKV, D, PAGE = 32, 4, 64, 16
++FP8 = torch.float8_e4m3fn; dev = "cuda"
++used = []
++_o = UA.use_2d_kernel
++def u2(*a, **k):
++    r = _o(*a, **k); used.append("2d" if r else "3d"); return r
++UA.use_2d_kernel = u2
++
++def ref_attn(q, k, v, bt, ql, cx, W, kd, vd):
++    kf = k.float() * kd; vf = v.float() * vd; outs = []; q0 = 0
++    for i, (l, c) in enumerate(zip(ql, cx)):
++        s = c + l; idx = (bt[i, :math.ceil(s / PAGE)].long()[:, None] * PAGE + torch.arange(PAGE, device=dev)).reshape(-1)[:s]
++        pos = torch.arange(s, device=dev); qp = c + torch.arange(l, device=dev)
++        m = pos[None] <= qp[:, None]
++        if W: m &= (qp[:, None] - pos[None]) < W
++        K = kf[idx].repeat_interleave(HQ // HKV, 1); V = vf[idx].repeat_interleave(HQ // HKV, 1)
++        S = torch.einsum("qhd,khd->hqk", q[q0:q0 + l].float(), K) * D ** -0.5
++        outs.append(torch.einsum("hqk,khd->qhd", torch.softmax(S.masked_fill(~m[None], -float("inf")), -1), V)); q0 += l
++    return torch.cat(outs)
++
++res = []
++CASES = [([8], [41000], 2048), ([8], [150000], 2048), ([8], [2100], 2048), ([8], [100], 2048), ([1], [130000], 2048),
++         ([16], [90000], 2048), ([8, 8], [5000, 120000], 2048), ([8], [41000], 0), ([1], [90000], 0)]
++for ci, (ql, cx, W) in enumerate(CASES):
++    torch.manual_seed(200 + ci)
++    seqs = [c + q for c, q in zip(cx, ql)]; mp = max(math.ceil(s / PAGE) for s in seqs) + 2
++    pool = sum(math.ceil(s / PAGE) for s in seqs) + 64
++    k = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8); v = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8)
++    perm = torch.randperm(pool, device=dev).to(torch.int32); bt = torch.zeros(len(seqs), mp, dtype=torch.int32, device=dev)
++    off = 0
++    for i, s in enumerate(seqs):
++        n = math.ceil(s / PAGE); bt[i, :n] = perm[off:off + n]; off += n
++    q = torch.randn(sum(ql), HQ, D, device=dev, dtype=torch.bfloat16)
++    cu = torch.tensor([0] + [sum(ql[:i + 1]) for i in range(len(ql))], dtype=torch.int32, device=dev)
++    sl = torch.tensor(seqs, dtype=torch.int32, device=dev); kd = torch.tensor([0.9], device=dev); vd = torch.tensor([1.1], device=dev)
++    def call(o):
++        unified_attention(q=q, k=k.view(-1, PAGE, HKV, D), v=v.view(-1, PAGE, HKV, D), out=o, cu_seqlens_q=cu,
++                          max_seqlen_q=max(ql), seqused_k=sl, max_seqlen_k=mp * PAGE, softmax_scale=D ** -0.5, causal=True,
++                          window_size=(W - 1, 0) if W else (-1, -1), block_table=bt, softcap=0, q_descale=None,
++                          k_descale=kd, v_descale=vd)
++    og = torch.zeros_like(q); g = torch.cuda.CUDAGraph(); st = torch.cuda.Stream()
++    used.clear()
++    with torch.cuda.stream(st):
++        with torch.cuda.graph(g, stream=st):  # first call of this variant is inside capture
++            call(og)
++    gk = used[-1]; og.zero_(); g.replay(); torch.cuda.synchronize()
++    oe = torch.zeros_like(q); used.clear(); call(oe); torch.cuda.synchronize(); ek = used[-1]
++    r = ref_attn(q, k, v, bt, ql, cx, W, kd, vd)
++    row = dict(q_lens=ql, ctxs=cx, window=W, graph_kernel=gk, eager_kernel=ek,
++               graph_err=(og.float() - r).abs().max().item(), eager_err=(oe.float() - r).abs().max().item(),
++               graph_eq_eager=torch.equal(og, oe), nan=bool(torch.isnan(og).any().item()))
++    if W:
++        row["neg_ctrl_graph_vs_nowindow"] = (og.float() - ref_attn(q, k, v, bt, ql, cx, 0, kd, vd)).abs().max().item()
++    print(json.dumps(row), flush=True); res.append(row)
++json.dump(res, open(sys.argv[1], "w"), indent=1)
+diff --git a/eval/swa_verify/iter21/graph_switch0.json b/eval/swa_verify/iter21/graph_switch0.json
+new file mode 100644
+index 00000000..b011ea6c
+--- /dev/null
++++ b/eval/swa_verify/iter21/graph_switch0.json
+@@ -0,0 +1,146 @@
++[
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   41000
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.0003042444586753845,
++  "eager_err": 0.0003042444586753845,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.058674219995737076
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   150000
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00019167736172676086,
++  "eager_err": 0.00019167736172676086,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.062009651213884354
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   2100
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00018089264631271362,
++  "eager_err": 0.00018089264631271362,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.011678364127874374
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   100
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.0007930248975753784,
++  "eager_err": 0.0007930248975753784,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.0007930248975753784
++ },
++ {
++  "q_lens": [
++   1
++  ],
++  "ctxs": [
++   130000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 0.00017298758029937744,
++  "eager_err": 0.00017298758029937744,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.07182062417268753
++ },
++ {
++  "q_lens": [
++   16
++  ],
++  "ctxs": [
++   90000
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00021966546773910522,
++  "eager_err": 0.00021966546773910522,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.0705426037311554
++ },
++ {
++  "q_lens": [
++   8,
++   8
++  ],
++  "ctxs": [
++   5000,
++   120000
++  ],
++  "window": 2048,
++  "graph_kernel": "2d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00019993633031845093,
++  "eager_err": 0.00019993633031845093,
++  "graph_eq_eager": true,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.06775454431772232
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   41000
++  ],
++  "window": 0,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 5.3899362683296204e-05,
++  "eager_err": 5.3899362683296204e-05,
++  "graph_eq_eager": true,
++  "nan": false
++ },
++ {
++  "q_lens": [
++   1
++  ],
++  "ctxs": [
++   90000
++  ],
++  "window": 0,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 2.7807429432868958e-05,
++  "eager_err": 2.7807429432868958e-05,
++  "graph_eq_eager": true,
++  "nan": false
++ }
++]
+\ No newline at end of file
+diff --git a/eval/swa_verify/iter21/graph_switch1.json b/eval/swa_verify/iter21/graph_switch1.json
+new file mode 100644
+index 00000000..5b8dfd21
+--- /dev/null
++++ b/eval/swa_verify/iter21/graph_switch1.json
+@@ -0,0 +1,146 @@
++[
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   41000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00019184499979019165,
++  "eager_err": 0.0003042444586753845,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.058674219995737076
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   150000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.0001843273639678955,
++  "eager_err": 0.00019167736172676086,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.062009651213884354
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   2100
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00018442794680595398,
++  "eager_err": 0.00018089264631271362,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.011678364127874374
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   100
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.0007682144641876221,
++  "eager_err": 0.0007930248975753784,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.0007682144641876221
++ },
++ {
++  "q_lens": [
++   1
++  ],
++  "ctxs": [
++   130000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 0.0001635439693927765,
++  "eager_err": 0.00017298758029937744,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.07182062417268753
++ },
++ {
++  "q_lens": [
++   16
++  ],
++  "ctxs": [
++   90000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00027986615896224976,
++  "eager_err": 0.00021966546773910522,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.0705426037311554
++ },
++ {
++  "q_lens": [
++   8,
++   8
++  ],
++  "ctxs": [
++   5000,
++   120000
++  ],
++  "window": 2048,
++  "graph_kernel": "3d",
++  "eager_kernel": "2d",
++  "graph_err": 0.00018749013543128967,
++  "eager_err": 0.00019993633031845093,
++  "graph_eq_eager": false,
++  "nan": false,
++  "neg_ctrl_graph_vs_nowindow": 0.06775454431772232
++ },
++ {
++  "q_lens": [
++   8
++  ],
++  "ctxs": [
++   41000
++  ],
++  "window": 0,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 5.3899362683296204e-05,
++  "eager_err": 5.3899362683296204e-05,
++  "graph_eq_eager": true,
++  "nan": false
++ },
++ {
++  "q_lens": [
++   1
++  ],
++  "ctxs": [
++   90000
++  ],
++  "window": 0,
++  "graph_kernel": "3d",
++  "eager_kernel": "3d",
++  "graph_err": 2.7807429432868958e-05,
++  "eager_err": 2.7807429432868958e-05,
++  "graph_eq_eager": true,
++  "nan": false
++ }
++]
+\ No newline at end of file
+diff --git a/eval/swa_verify/iter21/offpath_bitwise.py b/eval/swa_verify/iter21/offpath_bitwise.py
+new file mode 100644
+index 00000000..82a1356c
+--- /dev/null
++++ b/eval/swa_verify/iter21/offpath_bitwise.py
+@@ -0,0 +1,34 @@
++"""Off-path check for AITER_UA_SWA_SPLITK (iter 21): with the switch unset, unified_attention output must be
++bitwise equal to the committed AITER (HEAD) on the cases that reach the 3D kernel (SW decode q_len 1, full-attn
++decode / small verify) and the 2D kernel (SW verify). Run once per tree: --save a.pt, then --cmp a.pt."""
++import sys, math, torch
++from aiter.ops.triton.attention.unified_attention import unified_attention
++HQ, HKV, D, PAGE = 32, 4, 64, 16
++FP8 = torch.float8_e4m3fn; dev = "cuda"
++outs = {}
++for ci, (ql, cx, W) in enumerate([([1], [130000], 2048), ([1, 1, 1], [3000, 70000, 2100], 2048), ([8], [41000], 2048),
++                                   ([8], [41000], 0), ([1], [90000], 0), ([8, 8], [5000, 120000], 0), ([4], [60000], 2048)]):
++    torch.manual_seed(100 + ci)
++    seqs = [c + q for c, q in zip(cx, ql)]; mp = max(math.ceil(s / PAGE) for s in seqs) + 2
++    pool = sum(math.ceil(s / PAGE) for s in seqs) + 64
++    k = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8); v = (torch.randn(pool * PAGE, HKV, D, device=dev) * 0.6).to(FP8)
++    perm = torch.randperm(pool, device=dev).to(torch.int32); bt = torch.zeros(len(seqs), mp, dtype=torch.int32, device=dev)
++    off = 0
++    for i, s in enumerate(seqs):
++        n = math.ceil(s / PAGE); bt[i, :n] = perm[off:off + n]; off += n
++    q = torch.randn(sum(ql), HQ, D, device=dev, dtype=torch.bfloat16)
++    cu = torch.tensor([0] + [sum(ql[:i + 1]) for i in range(len(ql))], dtype=torch.int32, device=dev)
++    o = torch.zeros_like(q)
++    unified_attention(q=q, k=k.view(-1, PAGE, HKV, D), v=v.view(-1, PAGE, HKV, D), out=o, cu_seqlens_q=cu,
++                      max_seqlen_q=max(ql), seqused_k=torch.tensor(seqs, dtype=torch.int32, device=dev), max_seqlen_k=mp * PAGE,
++                      softmax_scale=D ** -0.5, causal=True, window_size=(W - 1, 0) if W else (-1, -1), block_table=bt,
++                      softcap=0, q_descale=None, k_descale=torch.tensor([0.9], device=dev), v_descale=torch.tensor([1.1], device=dev))
++    torch.cuda.synchronize(); outs[ci] = o.cpu()
++if sys.argv[1] == "--save":
++    torch.save(outs, sys.argv[2]); print("saved", len(outs))
++else:
++    ref = torch.load(sys.argv[2]); n = 0
++    for ci in outs:
++        eq = torch.equal(outs[ci], ref[ci]); n += eq
++        print(ci, "bitwise" if eq else f"DIFF max {(outs[ci].float()-ref[ci].float()).abs().max().item()}")
++    print(f"{n}/{len(outs)} bitwise")
+diff --git a/eval/swa_verify/iter21/summary.json b/eval/swa_verify/iter21/summary.json
+new file mode 100644
+index 00000000..a2c7e499
+--- /dev/null
++++ b/eval/swa_verify/iter21/summary.json
+@@ -0,0 +1,10 @@
++{
++ "switch": "AITER_UA_SWA_SPLITK=1 (off by default)",
++ "change": "iter-19 AITER diff (3D split-K window tile pruning + SW verify max_seqlen_q<=16 to 3D) re-landed behind the switch; new path only for calls made while a CUDA graph is captured (torch.cuda.is_current_stream_capturing), kernel pruning under constexpr SWA_TILE_PRUNE",
++ "off_path_vs_HEAD_bitwise": "7/7 (offpath_bitwise.py: SW decode q1, SW decode 3 seqs, SW verify, full verify, full decode, full 2 seqs, SW q4)",
++ "on_eager_vs_HEAD_bitwise": "7/7 (eager calls keep served path)",
++ "on_graph": "every SW case on 3D, err 1.6e-4..2.8e-4 at long ctx (2D: 1.8e-4..3.0e-4), no NaN, neg control 0.012-0.072; non-SW cases bitwise with switch off (graph_switch1.json)",
++ "cold_cache_compile_in_capture": "works (TRITON_CACHE_DIR empty, first call inside torch.cuda.graph)",
++ "timing_switch_on_graph_us": {"q8_ctx41k": [39.41, 8.28], "q8_ctx150k": [39.35, 8.68], "q8_ctx250k": [39.39, 8.73], "q1_ctx130k_3d": [29.14, 6.73], "q8_ctx100": [4.38, 5.36]},
++ "files": ["switch0.json", "switch1.json", "graph_switch0.json", "graph_switch1.json"]
++}
+diff --git a/eval/swa_verify/iter21/switch0.json b/eval/swa_verify/iter21/switch0.json
+new file mode 100644
+index 00000000..80f2c15c
+--- /dev/null
++++ b/eval/swa_verify/iter21/switch0.json
+@@ -0,0 +1,344 @@
++{
++ "args": {
++  "out": "eval/swa_verify/iter21/switch0.json",
++  "seed": 1234,
++  "calls": 50,
++  "reps": 7,
++  "ns": "",
++  "window": 2047
++ },
++ "device": "AMD Instinct MI355X",
++ "cases": [
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    100
++   ],
++   "2d": {
++    "us": 4.38,
++    "max_abs_err": 0.0008832216262817383,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.0008832216262817383
++   },
++   "3d": {
++    "us": 4.37,
++    "max_abs_err": 0.0008832216262817383,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    1500
++   ],
++   "2d": {
++    "us": 29.27,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.00026623159646987915
++   },
++   "3d": {
++    "us": 29.31,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2040
++   ],
++   "2d": {
++    "us": 38.25,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.004051126539707184
++   },
++   "3d": {
++    "us": 38.26,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2100
++   ],
++   "2d": {
++    "us": 39.4,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.011298183351755142
++   },
++   "3d": {
++    "us": 39.41,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    5000
++   ],
++   "2d": {
++    "us": 39.37,
++    "max_abs_err": 0.00018777325749397278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.046679455786943436
++   },
++   "3d": {
++    "us": 39.41,
++    "max_abs_err": 0.00018777325749397278,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    41000
++   ],
++   "2d": {
++    "us": 39.39,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06780493259429932
++   },
++   "3d": {
++    "us": 39.34,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 39.39,
++    "max_abs_err": 0.0002034902572631836,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06506244838237762
++   },
++   "3d": {
++    "us": 39.36,
++    "max_abs_err": 0.0002034902572631836,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    150000
++   ],
++   "2d": {
++    "us": 39.33,
++    "max_abs_err": 0.00019511952996253967,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07545382529497147
++   },
++   "3d": {
++    "us": 39.43,
++    "max_abs_err": 0.00019511952996253967,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    250000
++   ],
++   "2d": {
++    "us": 39.35,
++    "max_abs_err": 0.00018751993775367737,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06418941915035248
++   },
++   "3d": {
++    "us": 39.39,
++    "max_abs_err": 0.00018751993775367737,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    1
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 31.3,
++    "max_abs_err": 0.00016833096742630005,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.052123382687568665
++   },
++   "3d": {
++    "us": 29.14,
++    "max_abs_err": 0.00016833096742630005,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 128
++   }
++  },
++  {
++   "q_lens": [
++    4
++   ],
++   "ctxs": [
++    60000
++   ],
++   "2d": {
++    "us": 39.28,
++    "max_abs_err": 0.00020362064242362976,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06404358148574829
++   },
++   "3d": {
++    "us": 39.31,
++    "max_abs_err": 0.00020362064242362976,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    16
++   ],
++   "ctxs": [
++    90000
++   ],
++   "2d": {
++    "us": 39.59,
++    "max_abs_err": 0.0002755597233772278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.08236771821975708
++   },
++   "3d": {
++    "us": 39.57,
++    "max_abs_err": 0.0002755597233772278,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    700,
++    30000,
++    120000,
++    2050
++   ],
++   "2d": {
++    "us": 39.42,
++    "max_abs_err": 0.000620722770690918,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06393727660179138
++   },
++   "3d": {
++    "us": 39.32,
++    "max_abs_err": 0.000620722770690918,
++    "nan": false,
++    "kernel": "2d"
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    1000,
++    10000,
++    19000,
++    28000,
++    37000,
++    46000,
++    55000,
++    64000,
++    73000,
++    82000,
++    91000,
++    100000,
++    109000,
++    118000,
++    127000,
++    136000
++   ],
++   "2d": {
++    "us": 55.84,
++    "max_abs_err": 0.0003048256039619446,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07587118446826935
++   },
++   "3d": {
++    "us": 55.88,
++    "max_abs_err": 0.0003048256039619446,
++    "nan": false,
++    "kernel": "2d"
++   }
++  }
++ ]
++}
+\ No newline at end of file
+diff --git a/eval/swa_verify/iter21/switch1.json b/eval/swa_verify/iter21/switch1.json
+new file mode 100644
+index 00000000..705d8ee7
+--- /dev/null
++++ b/eval/swa_verify/iter21/switch1.json
+@@ -0,0 +1,357 @@
++{
++ "args": {
++  "out": "eval/swa_verify/iter21/switch1.json",
++  "seed": 1234,
++  "calls": 50,
++  "reps": 7,
++  "ns": "",
++  "window": 2047
++ },
++ "device": "AMD Instinct MI355X",
++ "cases": [
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    100
++   ],
++   "2d": {
++    "us": 4.38,
++    "max_abs_err": 0.0008832216262817383,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.0008832216262817383
++   },
++   "3d": {
++    "us": 5.36,
++    "max_abs_err": 0.0009314268827438354,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 4
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    1500
++   ],
++   "2d": {
++    "us": 29.29,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.00026623159646987915
++   },
++   "3d": {
++    "us": 7.02,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2040
++   ],
++   "2d": {
++    "us": 38.28,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.004051126539707184
++   },
++   "3d": {
++    "us": 7.76,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2100
++   ],
++   "2d": {
++    "us": 39.38,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.011298183351755142
++   },
++   "3d": {
++    "us": 7.79,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    5000
++   ],
++   "2d": {
++    "us": 39.36,
++    "max_abs_err": 0.00018777325749397278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.046679455786943436
++   },
++   "3d": {
++    "us": 7.42,
++    "max_abs_err": 0.0001787431538105011,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    41000
++   ],
++   "2d": {
++    "us": 39.41,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06780493259429932
++   },
++   "3d": {
++    "us": 8.28,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 39.39,
++    "max_abs_err": 0.0002034902572631836,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06506244838237762
++   },
++   "3d": {
++    "us": 8.68,
++    "max_abs_err": 0.00020670518279075623,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    150000
++   ],
++   "2d": {
++    "us": 39.35,
++    "max_abs_err": 0.00019511952996253967,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07545382529497147
++   },
++   "3d": {
++    "us": 8.68,
++    "max_abs_err": 0.00017790496349334717,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    250000
++   ],
++   "2d": {
++    "us": 39.39,
++    "max_abs_err": 0.00018751993775367737,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06418941915035248
++   },
++   "3d": {
++    "us": 8.73,
++    "max_abs_err": 0.00017843395471572876,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    1
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 31.23,
++    "max_abs_err": 0.00016833096742630005,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.052123382687568665
++   },
++   "3d": {
++    "us": 6.73,
++    "max_abs_err": 0.0001424141228199005,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 128
++   }
++  },
++  {
++   "q_lens": [
++    4
++   ],
++   "ctxs": [
++    60000
++   ],
++   "2d": {
++    "us": 39.17,
++    "max_abs_err": 0.00020362064242362976,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06404358148574829
++   },
++   "3d": {
++    "us": 8.77,
++    "max_abs_err": 0.00018513202667236328,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 128
++   }
++  },
++  {
++   "q_lens": [
++    16
++   ],
++   "ctxs": [
++    90000
++   ],
++   "2d": {
++    "us": 39.59,
++    "max_abs_err": 0.0002755597233772278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.08236771821975708
++   },
++   "3d": {
++    "us": 10.13,
++    "max_abs_err": 0.0002578422427177429,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    700,
++    30000,
++    120000,
++    2050
++   ],
++   "2d": {
++    "us": 39.3,
++    "max_abs_err": 0.000620722770690918,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06393727660179138
++   },
++   "3d": {
++    "us": 11.63,
++    "max_abs_err": 0.00035583972930908203,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    1000,
++    10000,
++    19000,
++    28000,
++    37000,
++    46000,
++    55000,
++    64000,
++    73000,
++    82000,
++    91000,
++    100000,
++    109000,
++    118000,
++    127000,
++    136000
++   ],
++   "2d": {
++    "us": 55.95,
++    "max_abs_err": 0.0003048256039619446,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07587118446826935
++   },
++   "3d": {
++    "us": 27.73,
++    "max_abs_err": 0.0002829208970069885,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 4
++   }
++  }
++ ]
++}
+\ No newline at end of file
+diff --git a/eval/swa_verify/iter22/offpath.txt b/eval/swa_verify/iter22/offpath.txt
+new file mode 100644
+index 00000000..74efbd51
+--- /dev/null
++++ b/eval/swa_verify/iter22/offpath.txt
+@@ -0,0 +1,9 @@
++[aiter] import [module_aiter_core] under /sgl-workspace/aiter/aiter/jit/module_aiter_core.so
++0 bitwise
++1 bitwise
++2 bitwise
++3 bitwise
++4 bitwise
++5 bitwise
++6 bitwise
++7/7 bitwise
+diff --git a/eval/swa_verify/iter22_aiter.diff b/eval/swa_verify/iter22_aiter.diff
+new file mode 100644
+index 00000000..73cf12f1
+--- /dev/null
++++ b/eval/swa_verify/iter22_aiter.diff
+@@ -0,0 +1,170 @@
++diff --git a/aiter/ops/triton/_triton_kernels/attention/unified_attention.py b/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
++index 3cd63005c..4c6cf1112 100644
++--- a/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
+++++ b/aiter/ops/triton/_triton_kernels/attention/unified_attention.py
++@@ -514,6 +514,7 @@ def kernel_unified_attention_3d(
++     K_WIDTH: tl.constexpr = 0,  # int
++     IS_Q_FP8: tl.constexpr = False,  # bool
++     IS_KV_FP8: tl.constexpr = False,  # bool
+++    SWA_TILE_PRUNE: tl.constexpr = False,  # bool, AITER_UA_SWA_SPLITK=1
++ ):
++     q_block_global_idx = tl.program_id(0)
++     kv_head_idx = tl.program_id(1)
++@@ -641,6 +642,32 @@ def kernel_unified_attention_3d(
++     # this prefix can be skipped)
++     num_tiles = cdiv_fn(max_seq_prefix_len, TILE_SIZE)
++ 
+++    # Tiles of this segment. Default: split [0, seq_len) evenly.
+++    seg_tile_lo = segm_idx * tiles_per_segment
+++    seg_tile_hi = tl.minimum((segm_idx + 1) * tiles_per_segment, num_tiles)
+++    if SLIDING_WINDOW > 0 and SWA_TILE_PRUNE:
+++        # Sliding-window tile pruning, as in the 2D kernel: only the tiles
+++        # [tile_start, tile_end) hold keys that a query row of this Q-block may
+++        # attend to. Split those tiles (not the whole sequence) over the
+++        # segments, so every segment does useful work. Use exactly the
+++        # act_num_segments segments that reduce_segments reads (it derives them
+++        # from seq_len); a segment with no tile writes M=-inf, L=1, acc=0,
+++        # which the reduce weights by exp2(-inf) = 0.
+++        qpos_lo = q_block_local_idx * BLOCK_Q
+++        qpos_hi = tl.minimum(
+++            qpos_lo + (BLOCK_M - 1) // num_queries_per_kv,
+++            cur_batch_query_len - 1,
+++        )
+++        first_allowed_key = context_len + qpos_lo - SLIDING_WINDOW + 1
+++        last_allowed_key = context_len + qpos_hi
+++        tile_start = tl.maximum(0, first_allowed_key // TILE_SIZE)
+++        tile_end = tl.minimum((last_allowed_key // TILE_SIZE) + 1, num_tiles)
+++        num_win_tiles = tl.maximum(tile_end - tile_start, 0)
+++        act_num_segments = cdiv_fn(seq_len, tiles_per_segment * TILE_SIZE)
+++        win_tiles_per_segment = cdiv_fn(num_win_tiles, act_num_segments)
+++        seg_tile_lo = tile_start + segm_idx * win_tiles_per_segment
+++        seg_tile_hi = tl.minimum(seg_tile_lo + win_tiles_per_segment, tile_end)
+++
++     KV_cache_modifier: tl.constexpr = ".cg" if ALL_DECODE else ""
++     if q_descale_ptr is not None:
++         q_descale = tl.load(q_descale_ptr)
++@@ -662,10 +689,7 @@ def kernel_unified_attention_3d(
++         out_factor = out_factor / tl.load(out_scale_ptr)
++ 
++     # iterate through tiles within current segment
++-    for j in range(
++-        segm_idx * tiles_per_segment,
++-        min((segm_idx + 1) * tiles_per_segment, num_tiles),
++-    ):
+++    for j in range(seg_tile_lo, seg_tile_hi):
++         seq_offset = j * TILE_SIZE + offs_t
++         if TILE_SIZE == BLOCK_SIZE:
++             tile_mask = tl.full((1,), 1, dtype=tl.int1)
++diff --git a/aiter/ops/triton/attention/unified_attention.py b/aiter/ops/triton/attention/unified_attention.py
++index 8218bf7b1..ca0444ca9 100644
++--- a/aiter/ops/triton/attention/unified_attention.py
+++++ b/aiter/ops/triton/attention/unified_attention.py
++@@ -1,10 +1,42 @@
++ # The kernels in this file are adapted from vLLM:
++ # https://github.com/vllm-project/vllm/blob/main/vllm/attention/ops/triton_unified_attention.py
+++import logging
++ import math
+++import os
++ 
++ import torch
++ import triton
++ 
+++# AITER_UA_SWA_SPLITK=1 (off by default): sliding-window speculative verify
+++# (max_seqlen_q <= 16) runs on the 3D split-K kernel with window tile pruning
+++# instead of the underfilled 2D kernel; sliding-window decode on the 3D kernel
+++# also prunes to the window's tiles. Only calls made while a CUDA graph is being
+++# captured take the new path (every variant compiles before the server is
+++# healthy); eager calls and the switch off keep the served dispatch and kernel.
+++_SWA_SPLITK = os.environ.get("AITER_UA_SWA_SPLITK", "0") == "1"
+++_SWA_SPLITK_LOGGED = False
+++_swa_logger = logging.getLogger("sglang.aiter_ua_swa_splitk")
+++
+++
+++def _log_swa_splitk_once(device):
+++    global _SWA_SPLITK_LOGGED
+++    if _SWA_SPLITK_LOGGED:
+++        return
+++    _SWA_SPLITK_LOGGED = True
+++    try:
+++        import torch.distributed as dist
+++
+++        rank = dist.get_rank() if dist.is_initialized() else device.index
+++    except Exception:  # noqa: BLE001
+++        rank = device.index
+++    msg = (
+++        f"AITER_UA_SWA_SPLITK=1: sliding-window verify dispatched to the 3D "
+++        f"split-K unified attention with window tile pruning on rank {rank} "
+++        f"(device {device}, pid {os.getpid()})"
+++    )
+++    _swa_logger.warning(msg)
+++    print(msg, flush=True)
+++
++ from aiter.ops.triton._triton_kernels.attention.unified_attention import (
++     kernel_unified_attention_2d,
++     kernel_unified_attention_3d,
++@@ -318,6 +350,7 @@ def use_2d_kernel(
++     max_seqlen_k,
++     target_num_prgms,
++     num_2d_prgms,
+++    swa_splitk=False,
++ ):
++     # if IS_DEVICE_ARCH_GFX12, always use 3D if all_decode and 2D otherwise
++     if IS_DEVICE_ARCH_GFX12:
++@@ -331,6 +364,20 @@ def use_2d_kernel(
++     if all_decode and sliding_window > 0:
++         return False
++ 
+++    # Sliding-window speculative verify (a few query tokens per sequence, e.g.
+++    # 8 draft tokens) has the same problem: the 2D grid is only
+++    # (q_len / BLOCK_Q + 1) x num_kv_heads programs (20 at bs 1, 8 tokens,
+++    # 4 kv heads), each walking the whole window. The 3D kernel splits the
+++    # window's tiles over its segments (sliding-window tile pruning in
+++    # kernel_unified_attention_3d), so it fills the GPU and reads the same KV.
+++    if (
+++        swa_splitk
+++        and sliding_window > 0
+++        and max_seqlen_q <= 16
+++        and num_2d_prgms < target_num_prgms
+++    ):
+++        return False
+++
++     if head_size >= 512 and not get_arch().is_rdna and not all_decode:
++         return True
++ 
++@@ -443,6 +490,11 @@ def unified_attention(
++         total_num_q_blocks = num_tokens // BLOCK_Q + num_seqs
++     num_2d_prgms = total_num_q_blocks * num_kv_heads
++     ALL_DECODE = int(max_seqlen_q) == 1
+++    SWA_SPLITK = (
+++        _SWA_SPLITK
+++        and SLIDING_WINDOW > 0
+++        and torch.cuda.is_current_stream_capturing()
+++    )
++     # if batch contains a prefill
++     if use_2d_kernel(
++         head_size,
++@@ -452,6 +504,7 @@ def unified_attention(
++         max_seqlen_k,
++         target_num_prgms,
++         num_2d_prgms,
+++        swa_splitk=SWA_SPLITK,
++     ):
++ 
++         # The gfx1250 Gluon 2d kernel only handles bf16/fp8 q+kv (with optional
++@@ -665,6 +718,8 @@ def unified_attention(
++                 **attn_config,
++             )
++         else:
+++            if SWA_SPLITK:
+++                _log_swa_splitk_once(q.device)
++             kernel_unified_attention_3d[
++                 (total_num_q_blocks, num_kv_heads, NUM_SEGMENTS)
++             ](
++@@ -720,6 +775,7 @@ def unified_attention(
++                 K_WIDTH=K_WIDTH,
++                 IS_Q_FP8=(q_dtype == e4m3_dtype),
++                 IS_KV_FP8=(kv_cache_dtype == e4m3_dtype),
+++                SWA_TILE_PRUNE=SWA_SPLITK,
++                 **attn_config,
++             )
++ 
+diff --git a/eval/swa_verify/swa_w2047.json b/eval/swa_verify/swa_w2047.json
+new file mode 100644
+index 00000000..1266ea2c
+--- /dev/null
++++ b/eval/swa_verify/swa_w2047.json
+@@ -0,0 +1,651 @@
++{
++ "args": {
++  "out": "swa_w2047.json",
++  "seed": 1234,
++  "calls": 50,
++  "reps": 7,
++  "ns": "16,32,64",
++  "window": 2047
++ },
++ "device": "AMD Instinct MI355X",
++ "cases": [
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    100
++   ],
++   "2d": {
++    "us": 4.39,
++    "max_abs_err": 0.0008832216262817383,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.0008832216262817383
++   },
++   "3d": {
++    "us": 5.35,
++    "max_abs_err": 0.0009314268827438354,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 4
++   },
++   "3d_ns16": {
++    "us": 5.69,
++    "max_abs_err": 0.0009314268827438354,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 5.73,
++    "max_abs_err": 0.0009314268827438354,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 5.79,
++    "max_abs_err": 0.0009314268827438354,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    1500
++   ],
++   "2d": {
++    "us": 29.32,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.00026623159646987915
++   },
++   "3d": {
++    "us": 7.06,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns16": {
++    "us": 6.98,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 7.07,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 6.77,
++    "max_abs_err": 0.00026623159646987915,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2040
++   ],
++   "2d": {
++    "us": 38.26,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.004051126539707184
++   },
++   "3d": {
++    "us": 7.74,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 8.07,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 7.17,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 6.94,
++    "max_abs_err": 0.00022199749946594238,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    2100
++   ],
++   "2d": {
++    "us": 39.4,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.011298183351755142
++   },
++   "3d": {
++    "us": 7.81,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 7.81,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.19,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 6.97,
++    "max_abs_err": 0.00020040571689605713,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    5000
++   ],
++   "2d": {
++    "us": 39.41,
++    "max_abs_err": 0.00018777325749397278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.046679455786943436
++   },
++   "3d": {
++    "us": 7.46,
++    "max_abs_err": 0.0001787431538105011,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 7.94,
++    "max_abs_err": 0.0001900605857372284,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.42,
++    "max_abs_err": 0.00018870830535888672,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 7.43,
++    "max_abs_err": 0.0001787431538105011,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    41000
++   ],
++   "2d": {
++    "us": 39.47,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06780493259429932
++   },
++   "3d": {
++    "us": 8.36,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 7.97,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.46,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 8.31,
++    "max_abs_err": 0.00020606070756912231,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 39.48,
++    "max_abs_err": 0.0002034902572631836,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06506244838237762
++   },
++   "3d": {
++    "us": 8.77,
++    "max_abs_err": 0.00020670518279075623,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 8.0,
++    "max_abs_err": 0.00018520653247833252,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.5,
++    "max_abs_err": 0.0001916252076625824,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 8.77,
++    "max_abs_err": 0.00020670518279075623,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    150000
++   ],
++   "2d": {
++    "us": 39.39,
++    "max_abs_err": 0.00019511952996253967,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07545382529497147
++   },
++   "3d": {
++    "us": 8.67,
++    "max_abs_err": 0.00017790496349334717,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 7.97,
++    "max_abs_err": 0.00018815696239471436,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.49,
++    "max_abs_err": 0.00017797574400901794,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 8.7,
++    "max_abs_err": 0.00017790496349334717,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8
++   ],
++   "ctxs": [
++    250000
++   ],
++   "2d": {
++    "us": 39.44,
++    "max_abs_err": 0.00018751993775367737,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06418941915035248
++   },
++   "3d": {
++    "us": 8.72,
++    "max_abs_err": 0.00017843395471572876,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   },
++   "3d_ns16": {
++    "us": 7.97,
++    "max_abs_err": 0.000178653746843338,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 8.46,
++    "max_abs_err": 0.00017479807138442993,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 8.75,
++    "max_abs_err": 0.00017843395471572876,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    1
++   ],
++   "ctxs": [
++    130000
++   ],
++   "2d": {
++    "us": 31.35,
++    "max_abs_err": 0.00016833096742630005,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.052123382687568665
++   },
++   "3d": {
++    "us": 6.74,
++    "max_abs_err": 0.0001424141228199005,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 128
++   },
++   "3d_ns16": {
++    "us": 7.26,
++    "max_abs_err": 0.00013823434710502625,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 6.47,
++    "max_abs_err": 0.00016833096742630005,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 5.7,
++    "max_abs_err": 0.0001424141228199005,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    4
++   ],
++   "ctxs": [
++    60000
++   ],
++   "2d": {
++    "us": 39.24,
++    "max_abs_err": 0.00020362064242362976,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06404358148574829
++   },
++   "3d": {
++    "us": 8.79,
++    "max_abs_err": 0.00018513202667236328,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 128
++   },
++   "3d_ns16": {
++    "us": 7.68,
++    "max_abs_err": 0.00018933787941932678,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 7.2,
++    "max_abs_err": 0.00018420815467834473,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 7.09,
++    "max_abs_err": 0.00018513202667236328,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    16
++   ],
++   "ctxs": [
++    90000
++   ],
++   "2d": {
++    "us": 39.57,
++    "max_abs_err": 0.0002755597233772278,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.08236771821975708
++   },
++   "3d": {
++    "us": 10.09,
++    "max_abs_err": 0.0002578422427177429,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns16": {
++    "us": 9.98,
++    "max_abs_err": 0.0002486780285835266,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 10.1,
++    "max_abs_err": 0.0002578422427177429,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 13.46,
++    "max_abs_err": 0.0002486780285835266,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    700,
++    30000,
++    120000,
++    2050
++   ],
++   "2d": {
++    "us": 39.34,
++    "max_abs_err": 0.000620722770690918,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.06393727660179138
++   },
++   "3d": {
++    "us": 11.93,
++    "max_abs_err": 0.00035583972930908203,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns16": {
++    "us": 11.69,
++    "max_abs_err": 0.00035583972930908203,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 13.82,
++    "max_abs_err": 0.00035583972930908203,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 17.47,
++    "max_abs_err": 0.00035583972930908203,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  },
++  {
++   "q_lens": [
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8,
++    8
++   ],
++   "ctxs": [
++    1000,
++    10000,
++    19000,
++    28000,
++    37000,
++    46000,
++    55000,
++    64000,
++    73000,
++    82000,
++    91000,
++    100000,
++    109000,
++    118000,
++    127000,
++    136000
++   ],
++   "2d": {
++    "us": 56.0,
++    "max_abs_err": 0.0003048256039619446,
++    "nan": false,
++    "kernel": "2d",
++    "neg_ctrl_err_vs_nowindow_ref": 0.07587118446826935
++   },
++   "3d": {
++    "us": 27.57,
++    "max_abs_err": 0.0002829208970069885,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 4
++   },
++   "3d_ns16": {
++    "us": 32.09,
++    "max_abs_err": 0.00028286874294281006,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 16
++   },
++   "3d_ns32": {
++    "us": 40.7,
++    "max_abs_err": 0.00028286874294281006,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 32
++   },
++   "3d_ns64": {
++    "us": 57.92,
++    "max_abs_err": 0.00028286874294281006,
++    "nan": false,
++    "kernel": "3d",
++    "ns": 64
++   }
++  }
++ ]
++}
+\ No newline at end of file
+-- 
+2.34.1

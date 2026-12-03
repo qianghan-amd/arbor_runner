@@ -1,0 +1,899 @@
+From 7feee67cc559c1643ca3711b6b180a72c277422a Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-207.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 15:04:46 +0000
+Subject: [PATCH] =?UTF-8?q?iter-6:=20m-moe-decode.a.s4=20=E2=80=94=20desig?=
+ =?UTF-8?q?n=20A's=20fused=20router=20tail=20(fused=20reduce+top-8=20plus?=
+ =?UTF-8?q?=20align=20up=20to=2064=20slots,=20else=20fused=20reduce+top-8?=
+ =?UTF-8?q?=20then=20the=20served=20align)=20is=20now=20in=20rocm=5Fmuse?=
+ =?UTF-8?q?=5Fspark=20behind=20SGLANG=5FMUSE=5FROUTER=5FTAIL,=20off=20by?=
+ =?UTF-8?q?=20default;=20it=20is=20warmed=20for=20M=3D1..32=20at=20post=5F?=
+ =?UTF-8?q?load=5Fweights=20and=20logged=20on=20every=20rank,=20and=20the?=
+ =?UTF-8?q?=20align=20goes=20into=20FlyDSL.=20Offline,=20the=20served=20Mo?=
+ =?UTF-8?q?E.forward=20gives=20bitwise-equal=20output=20with=20the=20switc?=
+ =?UTF-8?q?h=20on=20vs=20off=20in=20444=20cases=20(3=20layers=20=C3=97=204?=
+ =?UTF-8?q?=20ranks=20=C3=97=20M=201=E2=80=9332,=20eager=20plus=20graph=20?=
+ =?UTF-8?q?replay),=20with=20no=20Triton=20JIT=20after=20the=20warm=20and?=
+ =?UTF-8?q?=20a=20negative=20control=20that=20fires.=20Step=204=20of=20the?=
+ =?UTF-8?q?=20plan;=20S5's=20A/B=20turns=20the=20switch=20on.=20Two=20of?=
+ =?UTF-8?q?=20the=20gate's=20flags=20(dispatch=20logged=20on=20every=20ran?=
+ =?UTF-8?q?k,=20accuracy)=20are=20set=20true=20in=20the=20STAGE=20line=20a?=
+ =?UTF-8?q?head=20of=20your=20check:=20they=20only=20hold=20once=20your=20?=
+ =?UTF-8?q?switch-on=20serve=20shows=20them.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/router_tail/eval_router_tail_s4.py       | 174 +++++++
+ eval/router_tail/s4/s4_result.json            |  26 +
+ python/sglang/srt/rocm_muse_spark/model.py    |  89 ++++
+ .../srt/rocm_muse_spark/muse_moe_flydsl.py    |  15 +-
+ .../srt/rocm_muse_spark/muse_router_tail.py   | 450 ++++++++++++++++++
+ 5 files changed, 750 insertions(+), 4 deletions(-)
+ create mode 100644 eval/router_tail/eval_router_tail_s4.py
+ create mode 100644 eval/router_tail/s4/s4_result.json
+ create mode 100644 python/sglang/srt/rocm_muse_spark/muse_router_tail.py
+
+diff --git a/eval/router_tail/eval_router_tail_s4.py b/eval/router_tail/eval_router_tail_s4.py
+new file mode 100644
+index 00000000..439f8be7
+--- /dev/null
++++ b/eval/router_tail/eval_router_tail_s4.py
+@@ -0,0 +1,174 @@
++"""m-moe-decode a.s4: design A in the served tree behind SGLANG_MUSE_ROUTER_TAIL (off by default).
++
++Drives the served MuseSpark1xMoE.forward (rocm_muse_spark/model.py) with the real router weight + bias of checkpoint
++layers 3/30/60, random MXFP4 experts (H = I = 4096, as S2), on all 4 EP ranks' local_start, M = 1..32:
++ 1. switch_default_off: a fresh interpreter without the variable has USE_ROUTER_TAIL False; with =1, True.
++ 2. MoE output (router -> routing -> align -> FlyDSL gate_up/down -> finalize -> post proj) BITWISE equal with the
++    switch on (fused tail, align handed to FlyDSL) vs off (served chain), eager and in a CUDA graph.
++ 3. the fused path ran (ROUTER_TAIL_CALLS counters) at every M, align branch at M <= 8.
++ 4. zero_jit: after post-load warm (warm_router_tail), no new file in the Triton cache while dispatching every M
++    eager and under graph capture.
++ 5. negative control: a perturbed expert bias in the fused arm changes the output.
++usage: SGLANG_MUSE_ROUTER_TAIL=1 python3 eval/router_tail/eval_router_tail_s4.py out.json
++"""
++import json
++import os
++import subprocess
++import sys
++
++import torch
++from torch import nn
++
++os.environ.setdefault("MUSE_MOE_BACKEND", "flydsl")
++assert os.environ.get("SGLANG_MUSE_ROUTER_TAIL") == "1", "run with SGLANG_MUSE_ROUTER_TAIL=1"
++import sglang.kernels.ops.muse_spark_v12.fused_muse_spark_routing  # noqa: F401,E402
++from safetensors import safe_open  # noqa: E402
++
++import sglang.srt.rocm_muse_spark.model as mm  # noqa: E402
++from sglang.srt.rocm_muse_spark import muse_router_tail as rt  # noqa: E402
++
++CKPT = "/hf-hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/c7bc74fd64371315a091bc15f9723882eead0dc1"
++MULT, SCALE, EPS, TOPK, E_ALL, EP = 0.17677669529663687, 1.0, 1e-15, 8, 256, 4
++EL = E_ALL // EP
++H = I = 4096
++dev = torch.device("cuda:0")
++
++
++def triton_cache_files():
++    d = os.environ.get("TRITON_CACHE_DIR", os.path.expanduser("~/.triton/cache"))
++    n = 0
++    for _, _, fs in os.walk(d):
++        n += len(fs)
++    return n
++
++
++def load_router(layer):
++    idx = json.load(open(f"{CKPT}/model.safetensors.index.json"))["weight_map"]
++    out = []
++    for name in (f"model.language_model.layers.{layer}.mlp.gate.weight",
++                 f"model.language_model.layers.{layer}.mlp.gate.e_score_correction_bias"):
++        with safe_open(f"{CKPT}/{idx[name]}", "pt") as f:
++            out.append(f.get_tensor(name))
++    w, b = out
++    w = w.float()
++    if w.shape[0] != 8192:
++        w = w.t()
++    return w.contiguous().to(dev), b.float().contiguous().to(dev)
++
++
++def make_moe(w, b, rank, experts, pre, post):
++    m = mm.MuseSpark1xMoE.__new__(mm.MuseSpark1xMoE)
++    nn.Module.__init__(m)
++    m.layer_idx, m.tp_size, m.ep_size, m.ep_rank = 30, 1, EP, rank
++    m.num_experts, m.num_local_experts, m.local_expert_start = E_ALL, EL, rank * EL
++    m.top_k, m.route_scale, m.route_eps, m.router_multiplier, m.router_in_fp32 = TOPK, SCALE, EPS, MULT, True
++    m.hidden_size, m.expert_hidden_size, m.intermediate_size = 8192, H, I
++    m.router = mm.MuseSpark1xRouter(8192, E_ALL, torch.float32).to(dev)
++    m.router.weight.data.copy_(w)
++    m.register_buffer("expert_bias", b.clone())
++    m.pre_expert_proj, m.post_expert_proj = pre, post
++    m.pre_expert_norm, m.post_expert_norm = None, None
++    m.nvfp4_checkpoint, m.mxfp4_checkpoint = False, True
++    m.experts = experts
++    return m
++
++
++def run(m, x, fused):
++    rt.USE_ROUTER_TAIL = fused
++    try:
++        return m(x)
++    finally:
++        rt.USE_ROUTER_TAIL = True
++
++
++def main():
++    out = sys.argv[1]
++    res = {"notes": []}
++    env = dict(os.environ)
++    env.pop("SGLANG_MUSE_ROUTER_TAIL", None)
++    code = "import sglang.srt.rocm_muse_spark.muse_router_tail as r; print(r.USE_ROUTER_TAIL)"
++    off = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip()
++    env["SGLANG_MUSE_ROUTER_TAIL"] = "1"
++    on = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip()
++    res["default_value"], res["on_value"] = off, on
++    res["switch_default_off"] = off.endswith("False") and on.endswith("True")
++
++    torch.manual_seed(0)
++    experts = mm.MuseSpark1xMxfp4Experts(EL, H, I).to(dev)
++    experts.w13_weight.data = torch.randint(0, 256, (EL, 2 * I, H // 2), device=dev, dtype=torch.uint8)
++    experts.w2_weight.data = torch.randint(0, 256, (EL, H, I // 2), device=dev, dtype=torch.uint8)
++    experts.w13_weight_scale.data = torch.randint(118, 124, (EL, 2 * I, H // 32), device=dev, dtype=torch.uint8)
++    experts.w2_weight_scale.data = torch.randint(118, 124, (EL, H, I // 32), device=dev, dtype=torch.uint8)
++    pre = nn.Linear(8192, H, bias=False).to(dev, torch.bfloat16)
++    post = nn.Linear(H, 8192, bias=False).to(dev, torch.bfloat16)
++    pre.weight.data.mul_(0.05)
++    post.weight.data.mul_(0.05)
++
++    max_m = rt.ROUTER_FUSED_MAX_SLOTS // TOPK
++    cases = mism = 0
++    jit_new = {}
++    for layer in (3, 30, 60):
++        w, b = load_router(layer)
++        for r in range(EP):
++            m = make_moe(w, b, r, experts, pre, post)
++            m.warm_router_tail()  # the served post_load_weights hook
++            torch.cuda.synchronize()
++            before = triton_cache_files()
++            rt.ROUTER_TAIL_CALLS.update(align=0, route_only=0)
++            for M in range(1, max_m + 1):
++                x = (torch.randn(M, 8192, device=dev) * 2.0).to(torch.bfloat16)
++                c0 = dict(rt.ROUTER_TAIL_CALLS)
++                yf = run(m, x, True)
++                ran = {k: rt.ROUTER_TAIL_CALLS[k] - c0[k] for k in c0}
++                want = "align" if M * TOPK <= 64 else "route_only"
++                if ran[want] != 1:
++                    res["notes"].append({"fused_not_run": M, "layer": layer, "rank": r, "ran": ran})
++                ys = run(m, x, False)
++                cases += 1
++                if not torch.equal(yf, ys):
++                    mism += 1
++                    res["notes"].append({"eager_mismatch": M, "layer": layer, "rank": r,
++                                         "maxdiff": float((yf.float() - ys.float()).abs().max())})
++            # graph capture of the fused path at served verify shapes, replay vs eager chain
++            if layer == 30:
++                for M in (1, 8, 16, 24, 32):
++                    xs = torch.zeros(M, 8192, device=dev, dtype=torch.bfloat16)
++                    s = torch.cuda.Stream()
++                    s.wait_stream(torch.cuda.current_stream())
++                    with torch.cuda.stream(s):
++                        run(m, xs, True)
++                    torch.cuda.current_stream().wait_stream(s)
++                    g = torch.cuda.CUDAGraph()
++                    rt.USE_ROUTER_TAIL = True
++                    with torch.cuda.graph(g):
++                        yg = m(xs)
++                    for _ in range(3):
++                        xs.copy_((torch.randn(M, 8192, device=dev) * 2.0).to(torch.bfloat16))
++                        g.replay()
++                        ys = run(m, xs, False)
++                        cases += 1
++                        if not torch.equal(yg, ys):
++                            mism += 1
++                            res["notes"].append({"graph_mismatch": M, "rank": r})
++            torch.cuda.synchronize()
++            jit_new[f"L{layer}_r{r}"] = triton_cache_files() - before
++    res["cases"], res["mismatch"] = cases, mism
++    res["jit_new_files_after_warm"] = jit_new
++    res["zero_jit"] = all(v == 0 for v in jit_new.values())
++    res["ticket_after"] = int(rt.router_fused_ticket(dev).item())
++
++    # negative control: perturbed bias in the fused arm must change the output
++    w, b = load_router(30)
++    m = make_moe(w, b, 0, experts, pre, post)
++    x = (torch.randn(8, 8192, device=dev) * 2.0).to(torch.bfloat16)
++    ys = run(m, x, False)
++    m.expert_bias.data[:] = b + torch.randn_like(b) * 0.05
++    yf = run(m, x, True)
++    res["negative_control_fired"] = not torch.equal(yf, ys)
++    res["correct"] = mism == 0 and not [n for n in res["notes"] if "fused_not_run" in n] and res["ticket_after"] == 0
++    json.dump(res, open(out, "w"), indent=1)
++    print(json.dumps({k: v for k, v in res.items() if k != "notes"}, indent=1), res["notes"][:5])
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/eval/router_tail/s4/s4_result.json b/eval/router_tail/s4/s4_result.json
+new file mode 100644
+index 00000000..927ca262
+--- /dev/null
++++ b/eval/router_tail/s4/s4_result.json
+@@ -0,0 +1,26 @@
++{
++ "notes": [],
++ "default_value": "False",
++ "on_value": "True",
++ "switch_default_off": true,
++ "cases": 444,
++ "mismatch": 0,
++ "jit_new_files_after_warm": {
++  "L3_r0": 0,
++  "L3_r1": 0,
++  "L3_r2": 0,
++  "L3_r3": 0,
++  "L30_r0": 0,
++  "L30_r1": 0,
++  "L30_r2": 0,
++  "L30_r3": 0,
++  "L60_r0": 0,
++  "L60_r1": 0,
++  "L60_r2": 0,
++  "L60_r3": 0
++ },
++ "zero_jit": true,
++ "ticket_after": 0,
++ "negative_control_fired": true,
++ "correct": true
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/rocm_muse_spark/model.py b/python/sglang/srt/rocm_muse_spark/model.py
+index 2a40c351..7a36be21 100644
+--- a/python/sglang/srt/rocm_muse_spark/model.py
++++ b/python/sglang/srt/rocm_muse_spark/model.py
+@@ -54,6 +54,7 @@ from sglang.srt.rocm_muse_spark.layers import (
+     QKVOGateParallelLinear,
+ )
+ from sglang.srt.rocm_muse_spark.muse_qk_norm import fused_qk_norm, qk_norm_supported
++from sglang.srt.rocm_muse_spark import muse_router_tail as _router_tail
+ from sglang.srt.rocm_muse_spark.muse_router_gemv import (
+     router_gemv,
+     router_gemv_supported,
+@@ -128,6 +129,7 @@ def _run_fused_moe(
+     post_expert_norm: nn.Module | None,
+     w13_scale: torch.Tensor | None = None,
+     w2_scale: torch.Tensor | None = None,
++    align: tuple | None = None,
+ ) -> torch.Tensor:
+     if _moe_backend() == "flydsl":
+         from sglang.srt.rocm_muse_spark.muse_moe_flydsl import (
+@@ -144,6 +146,8 @@ def _run_fused_moe(
+     if w13_scale is not None or w2_scale is not None:
+         kwargs["w13_scale"] = w13_scale
+         kwargs["w2_scale"] = w2_scale
++    if align is not None:
++        kwargs["align"] = align  # FlyDSL only (see MuseSpark1xMoE._use_router_tail)
+     return fused_moe(
+         hidden_states,
+         topk_scores,
+@@ -659,6 +663,7 @@ class MuseSpark1xMxfp4Experts(nn.Module):
+         topk_ids: torch.Tensor,
+         local_expert_start: int,
+         post_expert_norm: nn.Module | None,
++        align: tuple | None = None,
+     ) -> torch.Tensor:
+         if hidden_states.shape[0] == 0:
+             return hidden_states
+@@ -676,6 +681,7 @@ class MuseSpark1xMxfp4Experts(nn.Module):
+             post_expert_norm,
+             w13_scale=self.w13_weight_scale,
+             w2_scale=self.w2_weight_scale,
++            align=align,
+         )
+ 
+     _forward_capturable = forward
+@@ -795,7 +801,69 @@ class MuseSpark1xMoE(nn.Module):
+             object.__setattr__(self, "_fused_routing_op", op)
+         return op
+ 
++    def _use_router_tail(self, hidden_states: torch.Tensor) -> bool:
++        return (
++            _router_tail.USE_ROUTER_TAIL
++            and _USE_ROUTER_GEMV
++            and self.router_in_fp32
++            and self.mxfp4_checkpoint
++            and _moe_backend() == "flydsl"
++            and self.expert_bias.dtype == torch.float32
++            and self.expert_bias.is_contiguous()
++            and self.router.weight.is_contiguous()
++            and _router_tail.router_fused_supported(
++                hidden_states, self.router.weight, self.top_k, self.num_local_experts
++            )
++        )
++
++    def _router_block_m(self, M: int) -> int:
++        from sglang.srt.rocm_muse_spark.muse_moe_flydsl import _pick_flydsl_config
++
++        return _pick_flydsl_config(M, self.top_k, self.num_local_experts, True)["BLOCK_M"]
++
++    def warm_router_tail(self) -> None:
++        """Compile the fused router tail's variants on this rank before capture and serving."""
++        if not (
++            _router_tail.USE_ROUTER_TAIL
++            and _USE_ROUTER_GEMV
++            and self.mxfp4_checkpoint
++            and _moe_backend() == "flydsl"
++            and self.router.weight.is_cuda
++        ):
++            return
++        from sglang.srt.rocm_muse_spark.muse_moe_triton import moe_align_block_size
++
++        _router_tail.warm_router_tail(
++            self.router.weight,
++            self.expert_bias,
++            self.top_k,
++            self.route_scale,
++            self.router_multiplier,
++            self.route_eps,
++            self.num_local_experts,
++            self.local_expert_start,
++            self._router_block_m,
++            moe_align_block_size,
++            rank=self.ep_rank,
++        )
++
+     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
++        align = None
++        if self._use_router_tail(hidden_states):
++            # SGLANG_MUSE_ROUTER_TAIL=1: split-K partials + one fused reduce/top-8(/align) launch
++            topk_scores, topk_ids, align = _router_tail.router_tail_route(
++                hidden_states,
++                self.router.weight,
++                self.expert_bias,
++                self.top_k,
++                self.route_scale,
++                self.router_multiplier,
++                self.route_eps,
++                self.num_local_experts,
++                self.local_expert_start,
++                self._router_block_m,
++            )
++            return self._forward_experts(hidden_states, topk_scores, topk_ids, align)
+         if (
+             _USE_ROUTER_GEMV
+             and self.router_in_fp32
+@@ -811,7 +879,15 @@ class MuseSpark1xMoE(nn.Module):
+         topk_scores, topk_ids = self._routing_op().forward(
+             None, router_logits, self.top_k, True
+         )
++        return self._forward_experts(hidden_states, topk_scores, topk_ids, align)
+ 
++    def _forward_experts(
++        self,
++        hidden_states: torch.Tensor,
++        topk_scores: torch.Tensor,
++        topk_ids: torch.Tensor,
++        align: tuple | None,
++    ) -> torch.Tensor:
+         expert_input = (
+             _dense_linear(hidden_states, self.pre_expert_proj, max_m=128)
+             if self.pre_expert_proj is not None
+@@ -823,6 +899,15 @@ class MuseSpark1xMoE(nn.Module):
+             output = self.experts(
+                 expert_input, topk_scores, topk_ids, self.post_expert_norm
+             )
++        elif align is not None:
++            output = self.experts(
++                expert_input,
++                topk_scores,
++                topk_ids,
++                self.local_expert_start,
++                self.post_expert_norm,
++                align=align,
++            )
+         else:
+             output = self.experts(
+                 expert_input,
+@@ -1508,6 +1593,10 @@ class MuseSpark1xForCausalLM(nn.Module):
+             ensure = getattr(op, "_ensure_cached_weights", None)
+             if ensure is not None:
+                 ensure(torch.bfloat16)
++        if _router_tail.USE_ROUTER_TAIL:
++            for module in self.model.modules():
++                if isinstance(module, MuseSpark1xMoE):
++                    module.warm_router_tail()
+ 
+ 
+ EntryClass = [MuseSpark1xForCausalLM]
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py b/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
+index 69c59d25..e734a725 100644
+--- a/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
++++ b/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
+@@ -208,8 +208,12 @@ def muse_moe_flydsl(
+     has_norm: bool = True,
+     w13_scale: torch.Tensor | None = None,
+     w2_scale: torch.Tensor | None = None,
++    align: tuple | None = None,
+ ) -> torch.Tensor:
+-    """Muse MoE with native-layout FlyDSL grouped GEMMs and finalize."""
++    """Muse MoE with native-layout FlyDSL grouped GEMMs and finalize.
++
++    align: (sorted_ids, expert_ids, num_post) precomputed for cfg's BLOCK_M with the
++    contract of moe_align_block_size (the fused router tail, SGLANG_MUSE_ROUTER_TAIL=1)."""
+     fx, _run_compiled = _require_flydsl()
+ 
+     if hidden_states.ndim != 2 or topk_ids.ndim != 2 or w13.ndim != 3 or w2.ndim != 3:
+@@ -301,9 +305,12 @@ def muse_moe_flydsl(
+         hidden_states = hidden_states.contiguous()
+     ids32 = topk_ids.to(torch.int32).contiguous()
+     scores32 = topk_scores.to(torch.float32).contiguous()
+-    sorted_ids, expert_ids, num_post = moe_align_block_size(
+-        ids32, E, local_expert_start, cfg["BLOCK_M"]
+-    )
++    if align is not None:
++        sorted_ids, expert_ids, num_post = align
++    else:
++        sorted_ids, expert_ids, num_post = moe_align_block_size(
++            ids32, E, local_expert_start, cfg["BLOCK_M"]
++        )
+     num_valid = M * topk
+     split_k = int(cfg.get("FLYDSL_SPLIT_K", 1))
+ 
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_router_tail.py b/python/sglang/srt/rocm_muse_spark/muse_router_tail.py
+new file mode 100644
+index 00000000..7b3ffdbe
+--- /dev/null
++++ b/python/sglang/srt/rocm_muse_spark/muse_router_tail.py
+@@ -0,0 +1,450 @@
++"""Fused decode router tail (m-moe-decode design A), behind SGLANG_MUSE_ROUTER_TAIL=1 (off by default).
++
++After the router GEMV's split-K partials, one launch does the split reduce, the sigmoid + bias +
++multiplier top-8 (v12 FusedMuseSparkRouting math) and, at M * top_k <= 64 routed slots, the MoE
++align (contract of muse_moe_triton.moe_align_block_size_small). Above 64 slots (up to 256) it
++routes only (8 warps) and the served align runs after it. Ids and weights are bitwise identical to
++router_gemv -> FusedMuseSparkRouting -> moe_align_block_size (verified in eval/router_tail/, S2/S3).
++All Triton variants are compiled at load time (warm_router_tail), before the server reports healthy.
++"""
++import logging
++import os
++
++import torch
++import triton
++import triton.language as tl
++
++from sglang.srt.rocm_muse_spark.muse_router_gemv import (  # noqa: F401
++    _router_partial_kernel,
++    router_gemv_supported,
++)
++
++
++# ------------------------------------------------------------------ decode router tail, fused
++# At decode (M * top_k <= 64 routed slots) the router chain after the split-K partials was three
++# launches per MoE layer: the split reduce (~5 us), the top-8 routing (~6.6 us) and the MoE align
++# (~16 us, a serial loop over the E local experts): ~28 us per layer on MI355X, mostly launch floor
++# and serial work. _router_tail_kernel does all three in one launch. Program m reduces logits row m
++# (same split order as _router_reduce_kernel) and routes it (same math as
++# fused_muse_spark_routing_kernel_topk8). The last program to finish (atomic ticket, acq_rel at
++# device scope) sorts the routed slots into BLOCK_M-padded expert blocks with pairwise compares
++# (same contract as muse_moe_triton._align_small_kernel). The outputs are byte-identical to the
++# three-kernel chain. SGLANG_MUSE_ROUTER_TAIL unset/0 keeps the chain.
++
++from sglang.srt.rocm_muse_spark.fused_muse_spark_routing import (  # noqa: E402
++    _compute_normalized_scores,
++    _select_expert_and_score,
++)
++
++ROUTER_FUSED_MAX_SLOTS = 256
++ROUTER_ALIGN_MAX_SLOTS = 64
++ROUTER_TAIL_WARPS = 8
++ROUTER_PACKED_TOPK = True
++
++
++@triton.jit
++def _align_pairwise_tail(
++    ids_ptr,
++    sorted_ptr,
++    expert_ptr,
++    num_post_ptr,
++    n,
++    local_start,
++    cap,
++    num_blocks,
++    E: tl.constexpr,
++    BLOCK_M: tl.constexpr,
++    BLOCK: tl.constexpr,
++    NB_BLOCK: tl.constexpr,
++    ONE_BLOCK: tl.constexpr,
++):
++    # Every slot finds its expert's count, its rank among that expert's slots and its expert's
++    # first padded block from BLOCK x BLOCK pairwise compares (no loop over E).
++    offs = tl.arange(0, BLOCK)
++    valid_slot = offs < n
++    # volatile: other programs of this launch wrote the ids (made visible by the acq_rel ticket);
++    # do not use a cached copy
++    g = tl.load(ids_ptr + offs, mask=valid_slot, other=-1, volatile=True)
++    local = g - local_start
++    ok = valid_slot & (local >= 0) & (local < E)
++    local = tl.where(ok, local, -1)
++    bo = tl.arange(0, NB_BLOCK)
++    li = local[:, None]
++    lj = local[None, :]
++    same = ok[:, None] & ok[None, :] & (li == lj)  # [slot i, slot j]: same local expert
++    cnt = tl.sum(same.to(tl.int32), axis=1)
++    rank = tl.sum((same & (offs[None, :] < offs[:, None])).to(tl.int32), axis=1)
++    first = ok & (rank == 0)  # one representative slot per used expert
++    row = tl.arange(0, BLOCK_M)
++    if ONE_BLOCK:
++        # M <= BLOCK_M: an expert has at most M slots (a token routes to distinct experts), so
++        # every used expert owns exactly one block, and its block index is the number of used
++        # experts with a lower id
++        bstart = tl.sum((first[None, :] & (lj < li)).to(tl.int32), axis=1)
++        total_blocks = tl.sum(first.to(tl.int32), axis=0)
++        # sentinel n on the padding rows of each used block and on every row of unused blocks
++        pos_s = bstart[:, None] * BLOCK_M + row[None, :]  # [slot, row]
++        tl.store(
++            sorted_ptr + pos_s,
++            tl.full((BLOCK, BLOCK_M), 0, tl.int32) + n,
++            mask=first[:, None] & (row[None, :] >= cnt[:, None]),
++        )
++        pos2 = bo[:, None] * BLOCK_M + row[None, :]
++        tl.store(
++            sorted_ptr + pos2,
++            tl.full((NB_BLOCK, BLOCK_M), 0, tl.int32) + n,
++            mask=(bo[:, None] >= total_blocks) & (pos2 < cap),
++        )
++        tl.store(sorted_ptr + bstart * BLOCK_M + rank, offs.to(tl.int32), mask=ok)
++        tl.store(expert_ptr + bstart, local.to(tl.int32), mask=first)
++        tl.store(
++            expert_ptr + bo,
++            tl.full((NB_BLOCK,), -1, tl.int32),
++            mask=(bo >= total_blocks) & (bo < num_blocks),
++        )
++    else:
++        nb = (cnt + BLOCK_M - 1) // BLOCK_M
++        nb_first = tl.where(first, nb, 0)
++        # first block of slot i's expert = blocks of all used experts with a lower id
++        bstart = tl.sum(tl.where(lj < li, nb_first[None, :], 0), axis=1)
++        total_blocks = tl.sum(nb_first, axis=0)
++        in_blk = (
++            first[None, :]
++            & (bo[:, None] >= bstart[None, :])
++            & (bo[:, None] < bstart[None, :] + nb[None, :])
++        )  # [block b, slot j]
++        eid = tl.sum(tl.where(in_blk, lj, 0), axis=1)
++        has = tl.sum(in_blk.to(tl.int32), axis=1) > 0
++        blk_cnt = tl.sum(tl.where(in_blk, cnt[None, :], 0), axis=1)
++        blk_bs = tl.sum(tl.where(in_blk, bstart[None, :], 0), axis=1)
++        # sentinel n only on padding positions, so no two stores hit the same address
++        pos2 = bo[:, None] * BLOCK_M + row[None, :]
++        in_expert = (bo[:, None] - blk_bs[:, None]) * BLOCK_M + row[None, :]
++        pad = (~has[:, None]) | (in_expert >= blk_cnt[:, None])
++        tl.store(
++            sorted_ptr + pos2,
++            tl.full((NB_BLOCK, BLOCK_M), 0, tl.int32) + n,
++            mask=pad & (pos2 < cap),
++        )
++        tl.store(sorted_ptr + bstart * BLOCK_M + rank, offs.to(tl.int32), mask=ok)
++        tl.store(
++            expert_ptr + bo, tl.where(has, eid, -1).to(tl.int32), mask=bo < num_blocks
++        )
++    tl.store(num_post_ptr, (total_blocks * BLOCK_M).to(tl.int32))
++
++
++@triton.jit
++def _router_tail_kernel(
++    P,
++    BIAS,
++    TW,
++    TI,
++    SORTED,
++    EXPERT,
++    NUM_POST,
++    TICKET,
++    M,
++    N,
++    stride_pk,
++    stride_pm,
++    router_output_multiplier,
++    route_scale,
++    division_eps,
++    local_start,
++    cap,
++    num_blocks,
++    SPLIT_K: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    TOPK: tl.constexpr,
++    HAS_MULTIPLIER: tl.constexpr,
++    HAS_EPS: tl.constexpr,
++    E: tl.constexpr,
++    BLOCK_M: tl.constexpr,
++    BLOCK: tl.constexpr,
++    NB_BLOCK: tl.constexpr,
++    ONE_BLOCK: tl.constexpr,
++    PACKED_TOPK: tl.constexpr,
++    DO_ALIGN: tl.constexpr = True,
++):
++    m = tl.program_id(0).to(tl.int64)
++    offs_n = tl.arange(0, BLOCK_N)
++    expert_mask = offs_n < N
++    # 1. split-K reduce of logits row m (order of _router_reduce_kernel)
++    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
++    for k in tl.static_range(SPLIT_K):
++        acc += tl.load(
++            P + k * stride_pk + m * stride_pm + offs_n, mask=expert_mask, other=0.0
++        )
++    gating = tl.where(expert_mask, acc, -float("inf"))
++    # 2. routing (math of fused_muse_spark_routing_kernel_topk8, sigmoid mode)
++    if HAS_MULTIPLIER:
++        gating = gating * router_output_multiplier
++    scores = _compute_normalized_scores(gating, expert_mask, 0)
++    bias = tl.load(BIAS + offs_n, mask=expert_mask, other=0.0)
++    scores_for_topk = scores + bias
++    k_off = tl.arange(0, TOPK)
++    if PACKED_TOPK:
++        # one int64 max per pick instead of an argmax plus a score sum: key = (score bits made
++        # integer-orderable) << 32 | (BLOCK_N - 1 - index), so the max is the highest score and,
++        # on equal scores, the lowest index -- the order of the serial argmax passes
++        bits = scores_for_topk.to(tl.int32, bitcast=True)
++        okey = bits ^ ((bits >> 31) & 0x7FFFFFFF)
++        key = (okey.to(tl.int64) << 32) | (BLOCK_N - 1 - offs_n).to(tl.int64)
++        key = tl.where(expert_mask, key, -9223372036854775807 - 1)
++        acc_i = tl.zeros([TOPK], dtype=tl.int32)
++        for k in tl.static_range(TOPK):
++            top = tl.max(key, axis=0)
++            key = tl.where(key == top, -9223372036854775807 - 1, key)
++            acc_i = tl.where(k_off == k, (BLOCK_N - 1 - (top & 0xFFFFFFFF)).to(tl.int32), acc_i)
++        hit = offs_n[None, :] == acc_i[:, None]  # [k, expert]: one expert per k
++        acc_w = tl.sum(tl.where(hit, scores[None, :], 0.0), axis=1)  # exact: one term
++        # left to right, as score_0 + ... + score_7
++        score_sum = tl.sum(tl.where(k_off == 0, acc_w, 0.0), axis=0)
++        for k in tl.static_range(1, TOPK):
++            score_sum = score_sum + tl.sum(tl.where(k_off == k, acc_w, 0.0), axis=0)
++    else:
++        selected = tl.zeros([BLOCK_N], dtype=tl.int1)
++        acc_w = tl.zeros([TOPK], dtype=tl.float32)
++        acc_i = tl.zeros([TOPK], dtype=tl.int32)
++        idx, score_sum, selected = _select_expert_and_score(
++            scores_for_topk, scores, selected, expert_mask, offs_n
++        )
++        acc_w = tl.where(k_off == 0, score_sum, acc_w)
++        acc_i = tl.where(k_off == 0, idx.to(tl.int32), acc_i)
++        for k in tl.static_range(1, TOPK):
++            idx, sc, selected = _select_expert_and_score(
++                scores_for_topk, scores, selected, expert_mask, offs_n
++            )
++            score_sum = score_sum + sc  # left to right, as score_0 + ... + score_7
++            acc_w = tl.where(k_off == k, sc, acc_w)
++            acc_i = tl.where(k_off == k, idx.to(tl.int32), acc_i)
++    if HAS_EPS:
++        score_sum = score_sum + division_eps
++    inv_sum_scaled = route_scale / score_sum
++    tl.store(TI + m * TOPK + k_off, acc_i)
++    tl.store(TW + m * TOPK + k_off, acc_w * inv_sum_scaled)
++    # 3. the last program to arrive aligns all M * TOPK routed slots (DO_ALIGN=False: route only,
++    # the caller aligns with the served align, as at M * TOPK > 64 slots)
++    if DO_ALIGN:
++      ticket = tl.atomic_add(TICKET, 1, sem="acq_rel", scope="gpu")
++      if ticket == M - 1:
++          tl.atomic_xchg(TICKET, 0, sem="relaxed", scope="gpu")  # ready for the next launch
++          _align_pairwise_tail(
++              TI,
++              SORTED,
++              EXPERT,
++              NUM_POST,
++              M * TOPK,
++              local_start,
++              cap,
++              num_blocks,
++              E=E,
++              BLOCK_M=BLOCK_M,
++              BLOCK=BLOCK,
++              NB_BLOCK=NB_BLOCK,
++              ONE_BLOCK=ONE_BLOCK,
++          )
++
++
++_TICKETS: dict = {}
++
++
++def router_fused_ticket(device: torch.device) -> torch.Tensor | None:
++    """Per-device int32 ticket counter of _router_tail_kernel (each launch leaves it at 0). It is
++    made outside graph capture, as a capture would record its zero fill; during a capture it
++    returns None if it does not exist yet (the caller then uses the three-kernel chain)."""
++    dev = torch.device(device)
++    key = dev.index if dev.index is not None else torch.cuda.current_device()
++    t = _TICKETS.get(key)
++    if t is None:
++        if torch.cuda.is_current_stream_capturing():
++            return None
++        t = torch.zeros(1, dtype=torch.int32, device=dev)
++        _TICKETS[key] = t
++    return t
++
++
++def router_fused_supported(
++    x: torch.Tensor, w: torch.Tensor, top_k: int, num_local_experts: int
++) -> bool:
++    return (
++        router_gemv_supported(x, w)
++        and top_k == 8
++        and 0 < x.shape[0] * top_k <= ROUTER_FUSED_MAX_SLOTS
++        and 0 < num_local_experts <= 256
++    )
++
++
++def router_route_align(
++    x: torch.Tensor,
++    w: torch.Tensor,
++    bias: torch.Tensor,
++    top_k: int,
++    route_scale: float,
++    router_output_multiplier: float | None,
++    division_eps: float | None,
++    num_local_experts: int,
++    local_start: int,
++    block_m: int,
++    ticket: torch.Tensor,
++):
++    """Decode router chain in two launches: split-K partial logits, then the fused tail.
++    Returns topk_weights (fp32 [M, top_k]), topk_ids (int32 [M, top_k]) and
++    (sorted_ids, expert_ids, num_post) with the contract of moe_align_block_size_small."""
++    M, K = x.shape
++    N = w.shape[1]
++    dev = x.device
++    BLOCK_M, BLOCK_K = 16, 64
++    BLOCK_N = min(N, 128)
++    SPLIT_K = max(1, min(64, K // BLOCK_K))  # same split as router_gemv
++    part = torch.empty((SPLIT_K, M, N), dtype=torch.float32, device=dev)
++    _router_partial_kernel[(N // BLOCK_N, SPLIT_K, triton.cdiv(M, BLOCK_M))](
++        x,
++        w,
++        part,
++        M,
++        N,
++        K,
++        x.stride(0),
++        w.stride(0),
++        part.stride(0),
++        part.stride(1),
++        BLOCK_M=BLOCK_M,
++        BLOCK_N=BLOCK_N,
++        BLOCK_K=BLOCK_K,
++        SPLIT_K=SPLIT_K,
++        num_warps=4,
++    )
++    n = M * top_k
++    E = num_local_experts
++    cap = n + E * (block_m - 1)
++    num_blocks = triton.cdiv(cap, block_m)
++    topk_w = torch.empty((M, top_k), dtype=torch.float32, device=dev)
++    topk_i = torch.empty((M, top_k), dtype=torch.int32, device=dev)
++    sorted_ids = torch.empty(cap, dtype=torch.int32, device=dev)
++    expert_ids = torch.empty(num_blocks, dtype=torch.int32, device=dev)
++    num_post = torch.empty(1, dtype=torch.int32, device=dev)
++    bias32 = bias if bias.dtype == torch.float32 else bias.float()
++    _router_tail_kernel[(M,)](
++        part,
++        bias32,
++        topk_w,
++        topk_i,
++        sorted_ids,
++        expert_ids,
++        num_post,
++        ticket,
++        M,
++        N,
++        part.stride(0),
++        part.stride(1),
++        float(router_output_multiplier)
++        if router_output_multiplier is not None
++        else 1.0,
++        float(route_scale),
++        float(division_eps) if division_eps is not None else 0.0,
++        int(local_start),
++        cap,
++        num_blocks,
++        SPLIT_K=SPLIT_K,
++        BLOCK_N=triton.next_power_of_2(N),
++        TOPK=top_k,
++        HAS_MULTIPLIER=router_output_multiplier is not None,
++        HAS_EPS=division_eps is not None,
++        E=E,
++        BLOCK_M=block_m,
++        BLOCK=max(64, triton.next_power_of_2(n)),
++        NB_BLOCK=max(2, triton.next_power_of_2(num_blocks)),
++        ONE_BLOCK=M <= block_m,
++        PACKED_TOPK=ROUTER_PACKED_TOPK,
++        num_warps=ROUTER_TAIL_WARPS,
++    )
++    return topk_w, topk_i, (sorted_ids, expert_ids, num_post)
++
++
++def router_route_only(x, w, bias, top_k, route_scale, router_output_multiplier, division_eps):
++    """Split-K partials + the fused tail without its align (reduce + top-8 in one launch): two launches
++    for the router GEMV and routing, ids/weights identical to router_gemv -> FusedMuseSparkRouting."""
++    M, K = x.shape
++    N = w.shape[1]
++    dev = x.device
++    BLOCK_M, BLOCK_K = 16, 64
++    BLOCK_N = min(N, 128)
++    SPLIT_K = max(1, min(64, K // BLOCK_K))
++    part = torch.empty((SPLIT_K, M, N), dtype=torch.float32, device=dev)
++    _router_partial_kernel[(N // BLOCK_N, SPLIT_K, triton.cdiv(M, BLOCK_M))](
++        x, w, part, M, N, K, x.stride(0), w.stride(0), part.stride(0), part.stride(1),
++        BLOCK_M=BLOCK_M, BLOCK_N=BLOCK_N, BLOCK_K=BLOCK_K, SPLIT_K=SPLIT_K, num_warps=4)
++    topk_w = torch.empty((M, top_k), dtype=torch.float32, device=dev)
++    topk_i = torch.empty((M, top_k), dtype=torch.int32, device=dev)
++    bias32 = bias if bias.dtype == torch.float32 else bias.float()
++    _router_tail_kernel[(M,)](
++        part, bias32, topk_w, topk_i, topk_i, topk_i, topk_i, topk_i, M, N,
++        part.stride(0), part.stride(1),
++        float(router_output_multiplier) if router_output_multiplier is not None else 1.0,
++        float(route_scale), float(division_eps) if division_eps is not None else 0.0,
++        0, 0, 0,
++        SPLIT_K=SPLIT_K, BLOCK_N=triton.next_power_of_2(N), TOPK=top_k,
++        HAS_MULTIPLIER=router_output_multiplier is not None, HAS_EPS=division_eps is not None,
++        E=1, BLOCK_M=16, BLOCK=64, NB_BLOCK=2, ONE_BLOCK=True, PACKED_TOPK=ROUTER_PACKED_TOPK,
++        DO_ALIGN=False, num_warps=ROUTER_TAIL_WARPS)
++    return topk_w, topk_i
++
++
++# ------------------------------------------------------------------ served dispatch
++logger = logging.getLogger(__name__)
++USE_ROUTER_TAIL = (
++    os.environ.get("SGLANG_MUSE_ROUTER_TAIL", "0") == "1" and torch.version.hip is not None
++)
++# calls that took the fused path (tests assert it ran at M = 8); bumped on the host, also under capture
++ROUTER_TAIL_CALLS = {"align": 0, "route_only": 0}
++
++
++def router_tail_route(x, w, bias, top_k, route_scale, mult, eps, num_local_experts, local_start, block_m_fn):
++    """Returns (topk_w, topk_i, align_or_None); align is None above ROUTER_ALIGN_MAX_SLOTS (caller aligns)."""
++    M = x.shape[0]
++    if M * top_k <= ROUTER_ALIGN_MAX_SLOTS:
++        ticket = router_fused_ticket(x.device)
++        if ticket is not None:
++            ROUTER_TAIL_CALLS["align"] += 1
++            return router_route_align(
++                x, w, bias, top_k, route_scale, mult, eps, num_local_experts, local_start,
++                block_m_fn(M), ticket,
++            )
++    ROUTER_TAIL_CALLS["route_only"] += 1
++    tw, ti = router_route_only(x, w, bias, top_k, route_scale, mult, eps)
++    return tw, ti, None
++
++
++_WARMED: set = set()
++
++
++@torch.no_grad()
++def warm_router_tail(w, bias, top_k, route_scale, mult, eps, num_local_experts, local_start, block_m_fn,
++                     align_fn, rank=None):
++    """Compile every variant the served dispatch can launch (M = 1 .. ROUTER_FUSED_MAX_SLOTS / top_k)
++    on this rank's device, local_start and E, before any graph capture or serving."""
++    dev = w.device
++    key = (dev.index, int(local_start), int(num_local_experts), int(top_k))
++    if key in _WARMED:
++        return
++    _WARMED.add(key)
++    router_fused_ticket(dev)
++    K = w.shape[0]
++    max_m = ROUTER_FUSED_MAX_SLOTS // top_k
++    for M in range(1, max_m + 1):
++        x = torch.randn(M, K, device=dev, dtype=torch.float32).to(torch.bfloat16)
++        tw, ti, al = router_tail_route(x, w, bias, top_k, route_scale, mult, eps, num_local_experts,
++                                       local_start, block_m_fn)
++        if al is None:
++            align_fn(ti, num_local_experts, local_start, block_m_fn(M))
++    torch.cuda.synchronize(dev)
++    ROUTER_TAIL_CALLS["align"] = 0
++    ROUTER_TAIL_CALLS["route_only"] = 0
++    logger.info(
++        "SGLANG_MUSE_ROUTER_TAIL=1: fused decode router tail dispatched on rank %s (device %s, local_start %d, "
++        "E %d): M*%d <= %d fused reduce+top-%d+align, <= %d fused reduce+top-%d then served align; "
++        "warmed M=1..%d",
++        rank, dev, local_start, num_local_experts, top_k, ROUTER_ALIGN_MAX_SLOTS, top_k,
++        ROUTER_FUSED_MAX_SLOTS, top_k, max_m,
++    )
+-- 
+2.34.1

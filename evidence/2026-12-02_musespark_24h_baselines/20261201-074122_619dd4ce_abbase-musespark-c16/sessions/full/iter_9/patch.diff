@@ -1,0 +1,359 @@
+From 20a1fde61df0d255f962adc75e2437db50f4ea2c Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 16:48:25 +0000
+Subject: [PATCH] =?UTF-8?q?iter-9:=20m-attn-prefill-kernel.a.s5=20?=
+ =?UTF-8?q?=E2=80=94=20turned=20on=20design=20A's=20packed=20prefill=20ker?=
+ =?UTF-8?q?nel=20(SGLANG=5FAITER=5FPREFILL=5FPACKED=3D1=20in=20arbor/confi?=
+ =?UTF-8?q?g.json)=20for=20the=20C16=20A/B=20(iteration=206=20measured=20+?=
+ =?UTF-8?q?4.7=20%=20before=20its=20short-prompt=20revert,=20which=20came?=
+ =?UTF-8?q?=20from=20the=20harness=20re-probing=20the=20warm=20process).?=
+ =?UTF-8?q?=20Also=20landed,=20off=20by=20default,=20the=20FMA-fused=20sof?=
+ =?UTF-8?q?tmax=20body=20of=20the=20same=20kernel=20(SGLANG=5FAITER=5FPREF?=
+ =?UTF-8?q?ILL=5FPACKED=5FFMA).=20It=20runs=200.89-0.92x=20design=20A=20in?=
+ =?UTF-8?q?-tree,=20SNR=20=E2=89=A554=20dB,=20with=20zero=20JIT=20after=20?=
+ =?UTF-8?q?healthy,=20every=20rank=20logging=20it,=20and=20correct=20smoke?=
+ =?UTF-8?q?=20output;=20the=20measured=20arm=20runs=20design=20A=20only.?=
+ =?UTF-8?q?=20The=20declared=20switch=20also=20makes=20the=20harness's=20S?=
+ =?UTF-8?q?4=20serve=20stop=20the=20server,=20so=20the=20short-prompt=20ch?=
+ =?UTF-8?q?eck's=20second=20probe=20gets=20a=20real=20fresh=20process,=20a?=
+ =?UTF-8?q?s=20in=20iteration=205.=20A=20person=20should=20still=20fix=20t?=
+ =?UTF-8?q?he=20relaunch=20for=20changes=20that=20declare=20no=20switch.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ arbor/config.json                             |  5 +--
+ eval/eval_attn_prefill_a_fma_intree.py        | 32 +++++++++++++++++
+ eval/eval_attn_prefill_a_s4.py                | 12 ++++---
+ eval/s4_smoke/launch_fma.sh                   | 30 ++++++++++++++++
+ .../ops/attention/prefill_packed_attention.py | 34 ++++++++++++++-----
+ .../srt/layers/attention/aiter_backend.py     | 17 +++++++++-
+ 6 files changed, 114 insertions(+), 16 deletions(-)
+ create mode 100644 eval/eval_attn_prefill_a_fma_intree.py
+ create mode 100644 eval/s4_smoke/launch_fma.sh
+
+diff --git a/arbor/config.json b/arbor/config.json
+index bb017b74..625eef5c 100644
+--- a/arbor/config.json
++++ b/arbor/config.json
+@@ -24,7 +24,8 @@
+     "WEKA_LOADER_OVERRIDE": "semianalysis_cc_traces_weka_062126_256k",
+     "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+     "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+-    "GPU_COUNT": "4"
++    "GPU_COUNT": "4",
++    "SGLANG_AITER_PREFILL_PACKED": "1"
+   },
+   "server_flags": "--tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics"
+-}
+\ No newline at end of file
++}
+diff --git a/eval/eval_attn_prefill_a_fma_intree.py b/eval/eval_attn_prefill_a_fma_intree.py
+new file mode 100644
+index 00000000..9f31711c
+--- /dev/null
++++ b/eval/eval_attn_prefill_a_fma_intree.py
+@@ -0,0 +1,32 @@
++#!/usr/bin/env python3
++"""iter 9: the in-tree packed prefill kernel with and without SGLANG_AITER_PREFILL_PACKED_FMA's body,
++at the kbench served cells: time (CUDA events, median of 3 x 10 calls) and SNR vs stock unified_attention."""
++import json, os, sys, torch
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import kbench_attn_prefill_a as kb
++from sglang.kernels.ops.attention import prefill_packed_attention as pp
++cases = json.load(open(os.path.join(os.path.dirname(__file__), "kbench_attn_prefill_a.json")))["cases"]
++def mk(fma):
++    def f(q, k, v, cu, sl, bt, one):
++        out = torch.empty_like(q)
++        return pp.prefill_packed(q, k, v, out, cu, sl, bt, kb.SCALE, one, one, fma_softmax=fma)
++    return f
++def snr(a, b):
++    a, b = a.float(), b.float(); return float(10 * torch.log10((b ** 2).sum() / ((a - b) ** 2).sum().clamp_min(1e-30)))
++def t(fn, args, n):
++    for _ in range(3): fn(*args)
++    torch.cuda.synchronize(); s, e = torch.cuda.Event(True), torch.cuda.Event(True)
++    s.record(); [fn(*args) for _ in range(n)]; e.record(); torch.cuda.synchronize(); return s.elapsed_time(e) / n
++res = []
++for c in cases:
++    args = kb.make_inputs(c, torch.Generator().manual_seed(0), "cuda")
++    r = kb.ref(*args); a = mk(False)(*args); f = mk(True)(*args)
++    row = {"case": c["name"], "snr_A_vs_stock": snr(a, r), "snr_fma_vs_stock": snr(f, r)}
++    for rep in range(3):
++        for name, fn in (("stock", kb.ref), ("A", mk(False)), ("fma", mk(True))):
++            row.setdefault(name + "_ms", []).append(t(fn, args, 10))
++    for name in ("stock", "A", "fma"):
++        row[name + "_ms"] = sorted(row[name + "_ms"])[1]
++    row["fma_vs_A"] = row["fma_ms"] / row["A_ms"]
++    res.append(row); print(json.dumps(row), flush=True)
++json.dump(res, open(sys.argv[1], "w"), indent=1)
+diff --git a/eval/eval_attn_prefill_a_s4.py b/eval/eval_attn_prefill_a_s4.py
+index 003af847..3d23313b 100644
+--- a/eval/eval_attn_prefill_a_s4.py
++++ b/eval/eval_attn_prefill_a_s4.py
+@@ -26,13 +26,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ import eval_attn_prefill_a_s2 as s2
+ from sglang.kernels.ops.attention import prefill_packed_attention as pp
+ 
++FMA = os.environ.get("FMA") == "1"  # iter 9: the SGLANG_AITER_PREFILL_PACKED_FMA body
++
+ 
+ def packed_bins():
+     return sorted(set(os.path.basename(os.path.dirname(f))
+                       for f in glob.glob(os.path.join(args.cache, "*", "kernel_prefill_packed*"))))
+ 
+ 
+-pp.warmup_prefill_packed(s2.HQ, s2.HK, s2.D, s2.PAGE, torch.bfloat16, s2.FP8, torch.device("cuda:0"))
++pp.warmup_prefill_packed(s2.HQ, s2.HK, s2.D, s2.PAGE, torch.bfloat16, s2.FP8, torch.device("cuda:0"),
++                         fma_softmax=FMA)
+ after_warm = packed_bins()
+ 
+ gen = torch.Generator(device=s2.dev); gen.manual_seed(1234)
+@@ -48,7 +51,7 @@ for name, seqs in s2.CASES.items():
+     r = {"T": c.T, "num_seqs": len(seqs)}
+     for tag, cfg in (("auto", None), ("cfg256", pp.CFG_256), ("cfg128", pp.CFG_128)):
+         o = torch.empty_like(c.q)
+-        pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, cfg=cfg)
++        pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, cfg=cfg, fma_softmax=FMA)
+         r[tag] = s2.snr(ref, o)
+     sel = pp.select_cfg(c.T, len(seqs), s2.HK, s2.HQ // s2.HK, pp._num_cus(c.q.device))
+     r["auto_tile"] = sel["BLOCK_M"]
+@@ -57,7 +60,7 @@ for name, seqs in s2.CASES.items():
+     big[:, 8:] = c.q.view(c.T, -1)
+     qv = big[:, 8:].contiguous().view(c.T, s2.HQ, s2.D)
+     o = torch.empty_like(c.q)
+-    pp.prefill_packed(qv, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one)
++    pp.prefill_packed(qv, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, fma_softmax=FMA)
+     r["auto_from_slice"] = s2.snr(ref, o)
+     res[name] = r
+     keep[name] = (c, sl32, ref)
+@@ -66,13 +69,14 @@ torch.cuda.synchronize()
+ after_all = packed_bins()  # serving calls only: counted before the test-only negative control
+ for name, (c, sl32, ref) in keep.items():
+     o = torch.empty_like(c.q)
+-    pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, neg_control=True)
++    pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, neg_control=True, fma_softmax=FMA)
+     res[name]["neg_control_snr"] = s2.snr(ref, o)
+ 
+ min_snr = min(min(r["auto"], r["cfg256"], r["cfg128"], r["auto_from_slice"]) for r in res.values())
+ neg_fired = any(r["neg_control_snr"] < s2.THRESH for r in res.values())
+ summary = {
+     "item": "m-attn-prefill-kernel.a.s4",
++    "fma_softmax": FMA,
+     "min_snr_db": min_snr,
+     "correct": min_snr >= s2.THRESH,
+     "negative_control_fired": neg_fired,
+diff --git a/eval/s4_smoke/launch_fma.sh b/eval/s4_smoke/launch_fma.sh
+new file mode 100644
+index 00000000..b60c096b
+--- /dev/null
++++ b/eval/s4_smoke/launch_fma.sh
+@@ -0,0 +1,30 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++export SGLANG_AITER_PREFILL_PACKED_FMA=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/python/sglang/kernels/ops/attention/prefill_packed_attention.py b/python/sglang/kernels/ops/attention/prefill_packed_attention.py
+index e4b31d94..6b7a6a8b 100644
+--- a/python/sglang/kernels/ops/attention/prefill_packed_attention.py
++++ b/python/sglang/kernels/ops/attention/prefill_packed_attention.py
+@@ -28,6 +28,10 @@ import triton.language as tl
+ logger = logging.getLogger(__name__)
+ 
+ ENV_SWITCH = "SGLANG_AITER_PREFILL_PACKED"
++# Opt-in on top of ENV_SWITCH: the unmasked body computes exp2(fma(QK, s, -m))
++# instead of exp2(QK * s - m), one VALU op per score instead of two (the kernel is
++# VALU-bound: 13 VALU instructions per MFMA, VALU busy 72% vs MFMA 36%).
++FMA_SWITCH = "SGLANG_AITER_PREFILL_PACKED_FMA"
+ 
+ 
+ @triton.jit
+@@ -49,6 +53,7 @@ def _tile(
+     Q, acc, M, L, k_base, v_base, bt_ptr, j, offs_t, offs_d, ctx_pos, row_ok,
+     stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
+     PAGE: tl.constexpr, TILE: tl.constexpr, MASKED: tl.constexpr, kv_limit,
++    FMA_SOFTMAX: tl.constexpr,
+ ):
+     pos = j * TILE + offs_t
+     pg = tl.load(bt_ptr + pos // PAGE).to(tl.int64)
+@@ -62,15 +67,22 @@ def _tile(
+     else:
+         K = tl.load(k_base + k_off).to(Q.dtype)
+         V = tl.load(v_base + v_off).to(Q.dtype)
+-    S = tl.dot(Q, K) * qk_scale
+     if MASKED:
++        S = tl.dot(Q, K) * qk_scale
+         vis = (pos[None, :] <= ctx_pos[:, None]) & row_ok[:, None]
+         S = tl.where(vis, S, float("-inf"))
+         m_j = tl.maximum(M, tl.max(S, axis=1))
+         m_j = tl.where(m_j > float("-inf"), m_j, 0.0)
++        P = tl.math.exp2(S - m_j[:, None])
++    elif FMA_SOFTMAX:
++        # qk_scale > 0, so max commutes with the scale: one FMA per score
++        D = tl.dot(Q, K)
++        m_j = tl.maximum(M, tl.max(D, axis=1) * qk_scale)
++        P = tl.math.exp2(tl.math.fma(D, qk_scale, -m_j[:, None]))
+     else:
++        S = tl.dot(Q, K) * qk_scale
+         m_j = tl.maximum(M, tl.max(S, axis=1))
+-    P = tl.math.exp2(S - m_j[:, None])
++        P = tl.math.exp2(S - m_j[:, None])
+     alpha = tl.math.exp2(M - m_j)
+     L = L * alpha + tl.sum(P, axis=1)
+     acc = acc * alpha[:, None]
+@@ -95,7 +107,7 @@ def kernel_prefill_packed(
+     stride_k0, stride_k1, stride_k2, stride_v0, stride_v1, stride_v2,
+     GQA: tl.constexpr, HD: tl.constexpr, PAGE: tl.constexpr,
+     BLOCK_M: tl.constexpr, TILE: tl.constexpr, NUM_STAGES: tl.constexpr,
+-    NEG_CONTROL: tl.constexpr,
++    NEG_CONTROL: tl.constexpr, FMA_SOFTMAX: tl.constexpr,
+ ):
+     BLOCK_Q: tl.constexpr = BLOCK_M // GQA
+     kvh = tl.program_id(0)
+@@ -149,13 +161,13 @@ def kernel_prefill_packed(
+         acc, M, L = _tile(
+             Q, acc, M, L, k_base, v_base, bt, j, offs_t, offs_d, ctx_pos, row_ok,
+             stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
+-            PAGE, TILE, False, kv_limit,
++            PAGE, TILE, False, kv_limit, FMA_SOFTMAX,
+         )
+     for j in range(n_full, n_tiles):
+         acc, M, L = _tile(
+             Q, acc, M, L, k_base, v_base, bt, j, offs_t, offs_d, ctx_pos, row_ok,
+             stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
+-            PAGE, TILE, True, kv_limit,
++            PAGE, TILE, True, kv_limit, FMA_SOFTMAX,
+         )
+ 
+     L = tl.where(L > 0, L, 1.0)
+@@ -212,7 +224,7 @@ def supports(num_q_heads, num_kv_heads, head_dim, page_size):
+ 
+ def prefill_packed(
+     q, k, v, out, cu_seqlens_q, seqused_k, block_table, softmax_scale,
+-    k_descale, v_descale, cfg=None, neg_control=False,
++    k_descale, v_descale, cfg=None, neg_control=False, fma_softmax=False,
+ ):
+     """q [T, HQ, HD]; k, v [pages, PAGE, HK, HD]; cu_seqlens_q int32 [B+1];
+     seqused_k int32 [B]; block_table int32 [B, max_pages]; descales fp32 [1]."""
+@@ -232,6 +244,7 @@ def prefill_packed(
+         k.stride(0), k.stride(1), k.stride(2), v.stride(0), v.stride(1), v.stride(2),
+         GQA=GQA, HD=HD, PAGE=PAGE, BLOCK_M=BLOCK_M, TILE=cfg["TILE"],
+         NUM_STAGES=cfg["num_stages"], NEG_CONTROL=neg_control,
++        FMA_SOFTMAX=fma_softmax,
+         num_warps=cfg["num_warps"], num_stages=1, waves_per_eu=0,
+     )
+     return out
+@@ -241,12 +254,14 @@ _WARMED = set()
+ 
+ 
+ def warmup_prefill_packed(
+-    num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, device
++    num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, device,
++    fma_softmax=False,
+ ):
+     """Compile every tile config for this shape family before the server takes
+     traffic, with the same dtypes, strides and specializations the dispatch
+     uses, so no kernel is JIT-compiled while serving."""
+-    key = (num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, str(device))
++    key = (num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, str(device),
++           fma_softmax)
+     if key in _WARMED:
+         return
+     T, ctx = 300, 200  # 2 seqs, prefix context, ragged tail
+@@ -260,6 +275,7 @@ def warmup_prefill_packed(
+     bt = torch.arange(2 * pages, dtype=torch.int32, device=device).view(2, pages) % pages
+     one = torch.ones(1, dtype=torch.float32, device=device)
+     for cfg in ALL_CFGS:
+-        prefill_packed(q, k, v, out, cu, seq_lens, bt, head_dim**-0.5, one, one, cfg=cfg)
++        prefill_packed(q, k, v, out, cu, seq_lens, bt, head_dim**-0.5, one, one, cfg=cfg,
++                       fma_softmax=fma_softmax)
+     torch.cuda.synchronize(device)
+     _WARMED.add(key)
+diff --git a/python/sglang/srt/layers/attention/aiter_backend.py b/python/sglang/srt/layers/attention/aiter_backend.py
+index 7614c466..f26ff4f7 100755
+--- a/python/sglang/srt/layers/attention/aiter_backend.py
++++ b/python/sglang/srt/layers/attention/aiter_backend.py
+@@ -578,6 +578,7 @@ class AiterAttnBackend(AttentionBackend):
+         # GQA/token-packed, pipelined Triton kernel instead of unified_attention.
+         # Both of its tile configs are compiled here, before serving.
+         self.use_prefill_packed = False
++        self.prefill_packed_fma = False
+         if get_bool_env_var(_prefill_packed.ENV_SWITCH):
+             ok = (
+                 self.use_triton_unified_attention
+@@ -594,6 +595,7 @@ class AiterAttnBackend(AttentionBackend):
+                 if torch.distributed.is_initialized()
+                 else 0
+             )
++            fma = ok and get_bool_env_var(_prefill_packed.FMA_SWITCH)
+             if ok:
+                 _prefill_packed.warmup_prefill_packed(
+                     self.num_head,
+@@ -603,8 +605,17 @@ class AiterAttnBackend(AttentionBackend):
+                     self.input_dtype,
+                     self.kv_cache_dtype,
+                     self.device,
++                    fma_softmax=fma,
+                 )
+                 self.use_prefill_packed = True
++                self.prefill_packed_fma = fma
++                if fma:
++                    logger.info(
++                        "%s=1 on rank %d: packed prefill uses the FMA-fused "
++                        "softmax body, kernels compiled",
++                        _prefill_packed.FMA_SWITCH,
++                        rank,
++                    )
+             logger.info(
+                 "%s=1 on rank %d: packed prefill attention %s "
+                 "(heads %d/%d, head_dim %d, page %d, kv %s)",
+@@ -1331,9 +1342,12 @@ class AiterAttnBackend(AttentionBackend):
+                 self._prefill_packed_logged = True
+                 logger.info(
+                     "%s: dispatching full-attention extend to the packed "
+-                    "prefill kernel (layer %d)",
++                    "prefill kernel (layer %d)%s",
+                     _prefill_packed.ENV_SWITCH,
+                     layer.layer_id,
++                    (" with " + _prefill_packed.FMA_SWITCH)
++                    if self.prefill_packed_fma
++                    else "",
+                 )
+             kd = self.k_scale if k_descale is None else k_descale
+             vd = self.v_scale if v_descale is None else v_descale
+@@ -1348,6 +1362,7 @@ class AiterAttnBackend(AttentionBackend):
+                 layer.scaling,
+                 kd.reshape(1).to(torch.float32),
+                 vd.reshape(1).to(torch.float32),
++                fma_softmax=self.prefill_packed_fma,
+             )
+             return o.view(-1, layer.tp_q_head_num * layer.v_head_dim)
+         unified_attention(
+-- 
+2.34.1

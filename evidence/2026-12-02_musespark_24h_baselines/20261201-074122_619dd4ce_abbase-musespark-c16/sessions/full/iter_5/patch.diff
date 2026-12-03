@@ -1,0 +1,666 @@
+From 7975de9b0f2cdf010841dcf6ae0c10eef21df925 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 13:21:21 +0000
+Subject: [PATCH] =?UTF-8?q?iter-5:=20m-attn-prefill-kernel.a.s4:=20put=20d?=
+ =?UTF-8?q?esign=20A's=20packed=20prefill=20kernel=20in=20the=20tree=20(sg?=
+ =?UTF-8?q?lang/kernels/ops/attention/prefill=5Fpacked=5Fattention.py),=20?=
+ =?UTF-8?q?dispatched=20from=20the=20aiter=20backend's=20full-attention=20?=
+ =?UTF-8?q?extend=20path=20behind=20SGLANG=5FAITER=5FPREFILL=5FPACKED=20(d?=
+ =?UTF-8?q?efault=20off);=20both=20tiles=20are=20compiled=20at=20init=20so?=
+ =?UTF-8?q?=20nothing=20JITs=20after=20healthy,=20every=20rank=20logs=20th?=
+ =?UTF-8?q?e=20switch,=20it=20matches=20stock=20at=20=E2=89=A554=20dB=20an?=
+ =?UTF-8?q?d=20the=20served-tree=20smoke=20test=20is=20correct;=20step=204?=
+ =?UTF-8?q?=20of=20the=20plan,=20and=20S5=20(the=20A/B=20at=20C16=20with?=
+ =?UTF-8?q?=20the=20switch=20on)=20buys=20the=20~0.5=20gap=20share=20of=20?=
+ =?UTF-8?q?full-attention=20prefill?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/eval_attn_prefill_a_s4.json              | 101 +++++++
+ eval/eval_attn_prefill_a_s4.py                |  86 ++++++
+ eval/s4_smoke/launch.sh                       |  29 ++
+ eval/s4_smoke/new_cache_files.txt             |   0
+ eval/s4_smoke/switch_lines.txt                |   8 +
+ .../ops/attention/prefill_packed_attention.py | 265 ++++++++++++++++++
+ .../srt/layers/attention/aiter_backend.py     |  81 ++++++
+ 7 files changed, 570 insertions(+)
+ create mode 100644 eval/eval_attn_prefill_a_s4.json
+ create mode 100644 eval/eval_attn_prefill_a_s4.py
+ create mode 100755 eval/s4_smoke/launch.sh
+ create mode 100644 eval/s4_smoke/new_cache_files.txt
+ create mode 100644 eval/s4_smoke/switch_lines.txt
+ create mode 100644 python/sglang/kernels/ops/attention/prefill_packed_attention.py
+
+diff --git a/eval/eval_attn_prefill_a_s4.json b/eval/eval_attn_prefill_a_s4.json
+new file mode 100644
+index 00000000..266b713f
+--- /dev/null
++++ b/eval/eval_attn_prefill_a_s4.json
+@@ -0,0 +1,101 @@
++{
++ "item": "m-attn-prefill-kernel.a.s4",
++ "min_snr_db": 54.41159714624318,
++ "correct": true,
++ "negative_control_fired": true,
++ "packed_binaries_after_warmup": 2,
++ "packed_binaries_after_all": 2,
++ "new_binaries": [],
++ "cases": {
++  "3.5k_on_60k": {
++   "T": 3536,
++   "num_seqs": 1,
++   "auto": 87.6189563844966,
++   "cfg256": 87.6189563844966,
++   "cfg128": 72.7739326402774,
++   "auto_tile": 256,
++   "auto_from_slice": 87.6189563844966,
++   "neg_control_snr": 54.041923426017824
++  },
++  "16k_on_92k": {
++   "T": 16384,
++   "num_seqs": 1,
++   "auto": 86.4630638799421,
++   "cfg256": 86.4630638799421,
++   "cfg128": 73.7111889243735,
++   "auto_tile": 256,
++   "auto_from_slice": 86.4630638799421,
++   "neg_control_snr": 53.77897883105085
++  },
++  "16k_on_175k": {
++   "T": 16384,
++   "num_seqs": 1,
++   "auto": 86.09409702643273,
++   "cfg256": 86.09409702643273,
++   "cfg128": 74.90300549184683,
++   "auto_tile": 256,
++   "auto_from_slice": 86.09409702643273,
++   "neg_control_snr": 56.96745746568457
++  },
++  "mean_6572_on_92k": {
++   "T": 6572,
++   "num_seqs": 1,
++   "auto": 73.43251686944546,
++   "cfg256": 86.89478913630374,
++   "cfg128": 73.43251686944546,
++   "auto_tile": 128,
++   "auto_from_slice": 73.43251686944546,
++   "neg_control_snr": 55.53768490374311
++  },
++  "edge_1new_on_60k": {
++   "T": 1,
++   "num_seqs": 1,
++   "auto": 54.47909425897527,
++   "cfg256": 54.41159714624318,
++   "cfg128": 54.47909425897527,
++   "auto_tile": 128,
++   "auto_from_slice": 54.47909425897527,
++   "neg_control_snr": 54.47909425897527
++  },
++  "edge_16k_at_250k": {
++   "T": 16384,
++   "num_seqs": 1,
++   "auto": 85.19059750152644,
++   "cfg256": 85.19059750152644,
++   "cfg128": 75.32432915598173,
++   "auto_tile": 256,
++   "auto_from_slice": 85.19059750152644,
++   "neg_control_snr": 57.546448281667146
++  },
++  "edge_9seq": {
++   "T": 16373,
++   "num_seqs": 9,
++   "auto": 64.50051332047966,
++   "cfg256": 91.69475488608795,
++   "cfg128": 64.50051332047966,
++   "auto_tile": 128,
++   "auto_from_slice": 64.50051332047966,
++   "neg_control_snr": 18.85883185636397
++  },
++  "edge_fresh_4k_noctx": {
++   "T": 4096,
++   "num_seqs": 1,
++   "auto": 91.47714441106541,
++   "cfg256": 91.47714441106541,
++   "cfg128": 64.59240541618057,
++   "auto_tile": 256,
++   "auto_from_slice": 91.47714441106541,
++   "neg_control_snr": 19.97623137008254
++  },
++  "edge_ragged": {
++   "T": 4510,
++   "num_seqs": 4,
++   "auto": 64.59655961678577,
++   "cfg256": 91.82524098994675,
++   "cfg128": 64.59655961678577,
++   "auto_tile": 128,
++   "auto_from_slice": 64.59655961678577,
++   "neg_control_snr": 24.764554033745956
++  }
++ }
++}
+\ No newline at end of file
+diff --git a/eval/eval_attn_prefill_a_s4.py b/eval/eval_attn_prefill_a_s4.py
+new file mode 100644
+index 00000000..003af847
+--- /dev/null
++++ b/eval/eval_attn_prefill_a_s4.py
+@@ -0,0 +1,86 @@
++#!/usr/bin/env python3
++"""m-attn-prefill-kernel.a.s4: the in-tree kernel
++(python/sglang/kernels/ops/attention/prefill_packed_attention.py) as the server
++dispatches it: warmed once by warmup_prefill_packed (the backend's init hook),
++then called with the shape-selected tile (cfg=None) on every S2 case.
++
++Checks
++  * correct: SNR vs stock unified_attention >= 45 dB on every case, both forced
++    tiles and the auto-selected one; negative control (causal leak) fails >= 1 case;
++  * zero_jit: no new kernel_prefill_packed binary in a fresh TRITON_CACHE_DIR
++    after the warmup, across all cases (varying T, num_seqs, block-table width,
++    int64->int32 seq_lens copies, odd-offset q views copied as the dispatch does).
++"""
++import argparse, glob, json, os, sys, tempfile
++
++ap = argparse.ArgumentParser()
++ap.add_argument("--out", required=True)
++ap.add_argument("--cache", required=True, help="fresh TRITON_CACHE_DIR for the JIT count")
++args = ap.parse_args()
++os.makedirs(args.cache, exist_ok=True)
++assert not os.listdir(args.cache), "cache dir must start empty"
++os.environ["TRITON_CACHE_DIR"] = args.cache
++
++import torch
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import eval_attn_prefill_a_s2 as s2
++from sglang.kernels.ops.attention import prefill_packed_attention as pp
++
++
++def packed_bins():
++    return sorted(set(os.path.basename(os.path.dirname(f))
++                      for f in glob.glob(os.path.join(args.cache, "*", "kernel_prefill_packed*"))))
++
++
++pp.warmup_prefill_packed(s2.HQ, s2.HK, s2.D, s2.PAGE, torch.bfloat16, s2.FP8, torch.device("cuda:0"))
++after_warm = packed_bins()
++
++gen = torch.Generator(device=s2.dev); gen.manual_seed(1234)
++POOL = 320000 // s2.PAGE + 64
++k = (torch.randn(POOL, s2.PAGE, s2.HK, s2.D, device=s2.dev, generator=gen) * 0.5).to(s2.FP8)
++v = (torch.randn(POOL, s2.PAGE, s2.HK, s2.D, device=s2.dev, generator=gen) * 0.5).to(s2.FP8)
++
++res, keep = {}, {}
++for name, seqs in s2.CASES.items():
++    c = s2.Case(seqs, k, v, gen)
++    ref = c.stock()
++    sl32 = c.sl.to(torch.int64).to(torch.int32)  # as the dispatch: int64 seq_lens -> int32 copy
++    r = {"T": c.T, "num_seqs": len(seqs)}
++    for tag, cfg in (("auto", None), ("cfg256", pp.CFG_256), ("cfg128", pp.CFG_128)):
++        o = torch.empty_like(c.q)
++        pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, cfg=cfg)
++        r[tag] = s2.snr(ref, o)
++    sel = pp.select_cfg(c.T, len(seqs), s2.HK, s2.HQ // s2.HK, pp._num_cus(c.q.device))
++    r["auto_tile"] = sel["BLOCK_M"]
++    # dispatch with a q that started as a non-contiguous slice (q.contiguous() copy)
++    big = torch.empty(c.T, s2.HQ * s2.D + 8, device=s2.dev, dtype=torch.bfloat16)
++    big[:, 8:] = c.q.view(c.T, -1)
++    qv = big[:, 8:].contiguous().view(c.T, s2.HQ, s2.D)
++    o = torch.empty_like(c.q)
++    pp.prefill_packed(qv, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one)
++    r["auto_from_slice"] = s2.snr(ref, o)
++    res[name] = r
++    keep[name] = (c, sl32, ref)
++    print(name, json.dumps(r), flush=True)
++torch.cuda.synchronize()
++after_all = packed_bins()  # serving calls only: counted before the test-only negative control
++for name, (c, sl32, ref) in keep.items():
++    o = torch.empty_like(c.q)
++    pp.prefill_packed(c.q, c.k, c.v, o, c.cu, sl32, c.bt, s2.SCALE, c.one, c.one, neg_control=True)
++    res[name]["neg_control_snr"] = s2.snr(ref, o)
++
++min_snr = min(min(r["auto"], r["cfg256"], r["cfg128"], r["auto_from_slice"]) for r in res.values())
++neg_fired = any(r["neg_control_snr"] < s2.THRESH for r in res.values())
++summary = {
++    "item": "m-attn-prefill-kernel.a.s4",
++    "min_snr_db": min_snr,
++    "correct": min_snr >= s2.THRESH,
++    "negative_control_fired": neg_fired,
++    "packed_binaries_after_warmup": len(after_warm),
++    "packed_binaries_after_all": len(after_all),
++    "new_binaries": sorted(set(after_all) - set(after_warm)),
++    "cases": res,
++}
++with open(args.out, "w") as f:
++    json.dump(summary, f, indent=1)
++print(json.dumps({k: v for k, v in summary.items() if k != "cases"}, indent=1))
+diff --git a/eval/s4_smoke/launch.sh b/eval/s4_smoke/launch.sh
+new file mode 100755
+index 00000000..50cb1832
+--- /dev/null
++++ b/eval/s4_smoke/launch.sh
+@@ -0,0 +1,29 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/eval/s4_smoke/new_cache_files.txt b/eval/s4_smoke/new_cache_files.txt
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/eval/s4_smoke/switch_lines.txt b/eval/s4_smoke/switch_lines.txt
+new file mode 100644
+index 00000000..af1709c4
+--- /dev/null
++++ b/eval/s4_smoke/switch_lines.txt
+@@ -0,0 +1,8 @@
++220:[2026-12-01 13:19:15 TP2 EP2] SGLANG_AITER_PREFILL_PACKED=1 on rank 2: packed prefill attention enabled, kernels compiled (heads 32/4, head_dim 64, page 16, kv torch.float8_e4m3fn)
++224:[2026-12-01 13:19:15 TP3 EP3] SGLANG_AITER_PREFILL_PACKED=1 on rank 3: packed prefill attention enabled, kernels compiled (heads 32/4, head_dim 64, page 16, kv torch.float8_e4m3fn)
++228:[2026-12-01 13:19:15 TP1 EP1] SGLANG_AITER_PREFILL_PACKED=1 on rank 1: packed prefill attention enabled, kernels compiled (heads 32/4, head_dim 64, page 16, kv torch.float8_e4m3fn)
++232:[2026-12-01 13:19:15 TP0 EP0] SGLANG_AITER_PREFILL_PACKED=1 on rank 0: packed prefill attention enabled, kernels compiled (heads 32/4, head_dim 64, page 16, kv torch.float8_e4m3fn)
++499:[2026-12-01 13:19:33 TP2 EP2] SGLANG_AITER_PREFILL_PACKED: dispatching full-attention extend to the packed prefill kernel (layer 1)
++500:[2026-12-01 13:19:33 TP3 EP3] SGLANG_AITER_PREFILL_PACKED: dispatching full-attention extend to the packed prefill kernel (layer 1)
++501:[2026-12-01 13:19:33 TP1 EP1] SGLANG_AITER_PREFILL_PACKED: dispatching full-attention extend to the packed prefill kernel (layer 1)
++502:[2026-12-01 13:19:33 TP0 EP0] SGLANG_AITER_PREFILL_PACKED: dispatching full-attention extend to the packed prefill kernel (layer 1)
+diff --git a/python/sglang/kernels/ops/attention/prefill_packed_attention.py b/python/sglang/kernels/ops/attention/prefill_packed_attention.py
+new file mode 100644
+index 00000000..e4b31d94
+--- /dev/null
++++ b/python/sglang/kernels/ops/attention/prefill_packed_attention.py
+@@ -0,0 +1,265 @@
++"""GQA- and token-packed causal prefill attention over a paged KV cache.
++
++Opt-in replacement (SGLANG_AITER_PREFILL_PACKED=1) for aiter's
++``unified_attention`` on the plain-extend path of the aiter backend, for
++full-attention layers only: bf16 Q, bf16 or fp8 paged KV
++[pages, page, kv_heads, hd], causal, no sliding window, no sinks, no softcap.
++
++Against stock ``kernel_unified_attention_2d`` (BLOCK_M 128, unpipelined KV loop
++with masks on every tile), this kernel
++  * packs BLOCK_M = BLOCK_Q tokens x GQA heads rows (128 or 256) per program, so
++    each K/V tile loaded from HBM serves up to 2x more query rows;
++  * splits the KV loop into an unmasked body (keys every row sees) and a
++    masked causal tail, so the body carries no mask VALU work or load masks;
++  * software-pipelines the body's K/V loads (tl.range num_stages 2-3);
++  * picks the tile per launch from the shape alone (select_cfg): both tiles run
++    one 4-warp workgroup per CU, so it minimises weighted CU waves.
++Exact up to summation order: bf16 QK^T and PV on MFMA, fp32 accumulation, fp8
++KV upcast to bf16 at load, as stock. Measured in eval/ (m-attn-prefill-kernel):
++min SNR 54 dB vs stock, 0.51 gap share at 16k new on 92k context.
++"""
++
++import logging
++
++import torch
++import triton
++import triton.language as tl
++
++logger = logging.getLogger(__name__)
++
++ENV_SWITCH = "SGLANG_AITER_PREFILL_PACKED"
++
++
++@triton.jit
++def _find_seq_idx(cu_q_ptr, target, num_seqs, BLOCK_Q: tl.constexpr):
++    lo: tl.int32 = 0
++    hi = num_seqs
++    while lo < hi:
++        mid = (lo + hi) // 2
++        v = tl.load(cu_q_ptr + mid) // BLOCK_Q + mid
++        if v <= target:
++            lo = mid + 1
++        else:
++            hi = mid
++    return lo - 1
++
++
++@triton.jit
++def _tile(
++    Q, acc, M, L, k_base, v_base, bt_ptr, j, offs_t, offs_d, ctx_pos, row_ok,
++    stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
++    PAGE: tl.constexpr, TILE: tl.constexpr, MASKED: tl.constexpr, kv_limit,
++):
++    pos = j * TILE + offs_t
++    pg = tl.load(bt_ptr + pos // PAGE).to(tl.int64)
++    inpg = pos % PAGE
++    k_off = pg[None, :] * stride_k0 + inpg[None, :] * stride_k1 + offs_d[:, None]
++    v_off = pg[:, None] * stride_v0 + inpg[:, None] * stride_v1 + offs_d[None, :]
++    if MASKED:
++        kmask = pos < kv_limit
++        K = tl.load(k_base + k_off, mask=kmask[None, :], other=0.0).to(Q.dtype)
++        V = tl.load(v_base + v_off, mask=kmask[:, None], other=0.0).to(Q.dtype)
++    else:
++        K = tl.load(k_base + k_off).to(Q.dtype)
++        V = tl.load(v_base + v_off).to(Q.dtype)
++    S = tl.dot(Q, K) * qk_scale
++    if MASKED:
++        vis = (pos[None, :] <= ctx_pos[:, None]) & row_ok[:, None]
++        S = tl.where(vis, S, float("-inf"))
++        m_j = tl.maximum(M, tl.max(S, axis=1))
++        m_j = tl.where(m_j > float("-inf"), m_j, 0.0)
++    else:
++        m_j = tl.maximum(M, tl.max(S, axis=1))
++    P = tl.math.exp2(S - m_j[:, None])
++    alpha = tl.math.exp2(M - m_j)
++    L = L * alpha + tl.sum(P, axis=1)
++    acc = acc * alpha[:, None]
++    acc = tl.dot(P.to(V.dtype), V, acc=acc)
++    return acc, m_j, L
++
++
++# Shape-varying scalars and small per-batch tensors are not specialized, so one
++# compiled binary per tile config serves every batch (no JIT after warmup).
++@triton.jit(
++    do_not_specialize=["num_seqs", "num_q_blocks", "stride_bt"],
++    do_not_specialize_on_alignment=[
++        "out_ptr", "q_ptr", "bt_ptr", "seq_lens_ptr", "cu_q_ptr",
++        "k_descale_ptr", "v_descale_ptr",
++    ],
++)
++def kernel_prefill_packed(
++    out_ptr, q_ptr, k_ptr, v_ptr, bt_ptr, seq_lens_ptr, cu_q_ptr,
++    k_descale_ptr, v_descale_ptr,
++    scale, num_seqs, num_q_blocks,
++    stride_q0, stride_q1, stride_o0, stride_o1, stride_bt,
++    stride_k0, stride_k1, stride_k2, stride_v0, stride_v1, stride_v2,
++    GQA: tl.constexpr, HD: tl.constexpr, PAGE: tl.constexpr,
++    BLOCK_M: tl.constexpr, TILE: tl.constexpr, NUM_STAGES: tl.constexpr,
++    NEG_CONTROL: tl.constexpr,
++):
++    BLOCK_Q: tl.constexpr = BLOCK_M // GQA
++    kvh = tl.program_id(0)
++    # reversed: the last q-blocks of a chunk have the longest causal tail
++    qb_global = num_q_blocks - 1 - tl.program_id(1)
++    seq = _find_seq_idx(cu_q_ptr, qb_global, num_seqs, BLOCK_Q)
++    q_start = tl.load(cu_q_ptr + seq)
++    q_len = tl.load(cu_q_ptr + seq + 1) - q_start
++    qb = qb_global - (q_start // BLOCK_Q + seq)
++    if qb * BLOCK_Q >= q_len:
++        return
++
++    RCP_LN2: tl.constexpr = 1.4426950408889634
++    qk_scale = scale * RCP_LN2 * tl.load(k_descale_ptr)
++    v_descale = tl.load(v_descale_ptr)
++
++    offs_m = tl.arange(0, BLOCK_M)
++    offs_d = tl.arange(0, HD)
++    offs_t = tl.arange(0, TILE)
++    qpos = qb * BLOCK_Q + offs_m // GQA
++    head = kvh * GQA + offs_m % GQA
++    row_ok = qpos < q_len
++    q_off = (
++        (q_start + qpos).to(tl.int64)[:, None] * stride_q0
++        + head[:, None] * stride_q1
++        + offs_d[None, :]
++    )
++    Q = tl.load(q_ptr + q_off, mask=row_ok[:, None], other=0.0)
++
++    seq_len = tl.load(seq_lens_ptr + seq)
++    ctx = seq_len - q_len
++    ctx_pos = ctx + qpos  # last key each row may see
++    if NEG_CONTROL:
++        ctx_pos = ctx_pos + 1  # test-only off-by-one causal leak
++    # keys every row of the block sees: [0, ctx + qb*BLOCK_Q]; any row: < kv_limit
++    first_row_lim = ctx + qb * BLOCK_Q + 1
++    kv_limit = tl.minimum(ctx + qb * BLOCK_Q + BLOCK_Q, seq_len)
++    if NEG_CONTROL:
++        kv_limit = tl.minimum(kv_limit + 1, seq_len)
++    n_full = first_row_lim // TILE
++    n_tiles = (kv_limit + TILE - 1) // TILE
++
++    M = tl.full([BLOCK_M], float("-inf"), dtype=tl.float32)
++    L = tl.zeros([BLOCK_M], dtype=tl.float32)
++    acc = tl.zeros([BLOCK_M, HD], dtype=tl.float32)
++    k_base = k_ptr + kvh * stride_k2
++    v_base = v_ptr + kvh * stride_v2
++    bt = bt_ptr + seq.to(tl.int64) * stride_bt
++
++    for j in tl.range(0, n_full, num_stages=NUM_STAGES):
++        acc, M, L = _tile(
++            Q, acc, M, L, k_base, v_base, bt, j, offs_t, offs_d, ctx_pos, row_ok,
++            stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
++            PAGE, TILE, False, kv_limit,
++        )
++    for j in range(n_full, n_tiles):
++        acc, M, L = _tile(
++            Q, acc, M, L, k_base, v_base, bt, j, offs_t, offs_d, ctx_pos, row_ok,
++            stride_k0, stride_k1, stride_v0, stride_v1, qk_scale,
++            PAGE, TILE, True, kv_limit,
++        )
++
++    L = tl.where(L > 0, L, 1.0)
++    acc = acc * (v_descale / L)[:, None]
++    o_off = (
++        (q_start + qpos).to(tl.int64)[:, None] * stride_o0
++        + head[:, None] * stride_o1
++        + offs_d[None, :]
++    )
++    tl.store(out_ptr + o_off, acc.to(out_ptr.dtype.element_ty), mask=row_ok[:, None])
++
++
++# Both tiles run one 4-warp workgroup per CU at a time, so a launch costs
++# ceil(working programs / CUs) waves, and a 256-row wave costs WAVE_COST_256 x a
++# 128-row wave over the same context (1.90-1.95 measured on MI355X).
++CFG_256 = dict(BLOCK_M=256, TILE=64, num_warps=4, num_stages=3)
++CFG_128 = dict(BLOCK_M=128, TILE=128, num_warps=4, num_stages=2)
++ALL_CFGS = (CFG_256, CFG_128)
++WAVE_COST_256 = 1.92
++_NUM_CUS = {}
++
++
++def _num_cus(device):
++    idx = device.index if device.index is not None else torch.cuda.current_device()
++    if idx not in _NUM_CUS:
++        _NUM_CUS[idx] = torch.cuda.get_device_properties(idx).multi_processor_count
++    return _NUM_CUS[idx]
++
++
++def select_cfg(num_tokens, num_seqs, num_kv_heads, gqa, num_cus):
++    """Host-side only (shapes, no device read): the tile for a prefill."""
++
++    def waves(cfg):
++        bq = cfg["BLOCK_M"] // gqa
++        progs = num_kv_heads * (-(-num_tokens // bq) + num_seqs - 1)
++        return -(-progs // num_cus)
++
++    return CFG_256 if waves(CFG_256) * WAVE_COST_256 <= waves(CFG_128) else CFG_128
++
++
++def supports(num_q_heads, num_kv_heads, head_dim, page_size):
++    if num_kv_heads <= 0 or num_q_heads % num_kv_heads:
++        return False
++    gqa = num_q_heads // num_kv_heads
++    pow2 = lambda x: x > 0 and (x & (x - 1)) == 0
++    return (
++        pow2(gqa)
++        and gqa <= 32
++        and pow2(head_dim)
++        and 16 <= head_dim <= 128
++        and all(c["TILE"] % page_size == 0 for c in ALL_CFGS)
++    )
++
++
++def prefill_packed(
++    q, k, v, out, cu_seqlens_q, seqused_k, block_table, softmax_scale,
++    k_descale, v_descale, cfg=None, neg_control=False,
++):
++    """q [T, HQ, HD]; k, v [pages, PAGE, HK, HD]; cu_seqlens_q int32 [B+1];
++    seqused_k int32 [B]; block_table int32 [B, max_pages]; descales fp32 [1]."""
++    T, HQ, HD = q.shape
++    _, PAGE, HK, _ = k.shape
++    GQA = HQ // HK
++    num_seqs = seqused_k.shape[0]
++    if cfg is None:
++        cfg = select_cfg(T, num_seqs, HK, GQA, _num_cus(q.device))
++    BLOCK_M = cfg["BLOCK_M"]
++    BLOCK_Q = BLOCK_M // GQA
++    nqb = T // BLOCK_Q + num_seqs
++    kernel_prefill_packed[(HK, nqb)](
++        out, q, k, v, block_table, seqused_k, cu_seqlens_q, k_descale, v_descale,
++        softmax_scale, num_seqs, nqb,
++        q.stride(0), q.stride(1), out.stride(0), out.stride(1), block_table.stride(0),
++        k.stride(0), k.stride(1), k.stride(2), v.stride(0), v.stride(1), v.stride(2),
++        GQA=GQA, HD=HD, PAGE=PAGE, BLOCK_M=BLOCK_M, TILE=cfg["TILE"],
++        NUM_STAGES=cfg["num_stages"], NEG_CONTROL=neg_control,
++        num_warps=cfg["num_warps"], num_stages=1, waves_per_eu=0,
++    )
++    return out
++
++
++_WARMED = set()
++
++
++def warmup_prefill_packed(
++    num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, device
++):
++    """Compile every tile config for this shape family before the server takes
++    traffic, with the same dtypes, strides and specializations the dispatch
++    uses, so no kernel is JIT-compiled while serving."""
++    key = (num_q_heads, num_kv_heads, head_dim, page_size, q_dtype, kv_dtype, str(device))
++    if key in _WARMED:
++        return
++    T, ctx = 300, 200  # 2 seqs, prefix context, ragged tail
++    pages = (T + ctx) // page_size + 8
++    q = torch.randn(T, num_q_heads, head_dim, device=device, dtype=q_dtype)
++    k = torch.randn(pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    v = torch.randn(pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    out = torch.empty_like(q)
++    cu = torch.tensor([0, 100, T], dtype=torch.int32, device=device)
++    seq_lens = torch.tensor([100 + ctx, T - 100 + ctx], dtype=torch.int32, device=device)
++    bt = torch.arange(2 * pages, dtype=torch.int32, device=device).view(2, pages) % pages
++    one = torch.ones(1, dtype=torch.float32, device=device)
++    for cfg in ALL_CFGS:
++        prefill_packed(q, k, v, out, cu, seq_lens, bt, head_dim**-0.5, one, one, cfg=cfg)
++    torch.cuda.synchronize(device)
++    _WARMED.add(key)
+diff --git a/python/sglang/srt/layers/attention/aiter_backend.py b/python/sglang/srt/layers/attention/aiter_backend.py
+index f152198f..7614c466 100755
+--- a/python/sglang/srt/layers/attention/aiter_backend.py
++++ b/python/sglang/srt/layers/attention/aiter_backend.py
+@@ -105,6 +105,7 @@ from sglang.srt.layers.attention.aiter_utils import (
+ from sglang.srt.mem_cache.memory_pool import KVWriteLoc
+ from sglang.srt.mem_cache.swa_memory_pool import SWAKVPool
+ from sglang.srt.utils import get_bool_env_var
++import sglang.kernels.ops.attention.prefill_packed_attention as _prefill_packed
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -572,6 +573,52 @@ class AiterAttnBackend(AttentionBackend):
+                 num_splits=128,
+             )
+ 
++        # Opt-in packed prefill (SGLANG_AITER_PREFILL_PACKED=1): the plain-extend
++        # path of full-attention layers (no window, sinks or softcap) goes to a
++        # GQA/token-packed, pipelined Triton kernel instead of unified_attention.
++        # Both of its tile configs are compiled here, before serving.
++        self.use_prefill_packed = False
++        if get_bool_env_var(_prefill_packed.ENV_SWITCH):
++            ok = (
++                self.use_triton_unified_attention
++                and not self.use_mla
++                and not self.kv_cache_is_vectorized_5d
++                and self.input_dtype in (torch.bfloat16, torch.float16)
++                and self.v_head_dim == self.head_dim
++                and _prefill_packed.supports(
++                    self.num_head, self.num_kv_head, self.head_dim, self.page_size
++                )
++            )
++            rank = (
++                torch.distributed.get_rank()
++                if torch.distributed.is_initialized()
++                else 0
++            )
++            if ok:
++                _prefill_packed.warmup_prefill_packed(
++                    self.num_head,
++                    self.num_kv_head,
++                    self.head_dim,
++                    self.page_size,
++                    self.input_dtype,
++                    self.kv_cache_dtype,
++                    self.device,
++                )
++                self.use_prefill_packed = True
++            logger.info(
++                "%s=1 on rank %d: packed prefill attention %s "
++                "(heads %d/%d, head_dim %d, page %d, kv %s)",
++                _prefill_packed.ENV_SWITCH,
++                rank,
++                "enabled, kernels compiled" if ok else "unsupported here, unused",
++                self.num_head,
++                self.num_kv_head,
++                self.head_dim,
++                self.page_size,
++                self.kv_cache_dtype,
++            )
++        self._prefill_packed_logged = False
++
+         # When topk == 1 the EAGLE draft chain is linear, so target_verify's
+         # mask reduces to pure causal and can go through unified_attention
+         # instead of the legacy triton extend_attention_fwd. Gated on non-MLA
+@@ -1269,6 +1316,40 @@ class AiterAttnBackend(AttentionBackend):
+             (q_u.shape[0], layer.tp_q_head_num, layer.v_head_dim),
+             dtype=self.input_dtype,
+         )
++        if (
++            self.use_prefill_packed
++            and uni_window == (-1, -1)
++            and sinks is None
++            and not layer.logit_cap
++            and q_u.dtype == self.input_dtype
++            and layer.qk_head_dim == self.head_dim
++            and layer.v_head_dim == self.head_dim
++            and layer.tp_q_head_num == self.num_head
++            and layer.tp_k_head_num == self.num_kv_head
++        ):
++            if not self._prefill_packed_logged:
++                self._prefill_packed_logged = True
++                logger.info(
++                    "%s: dispatching full-attention extend to the packed "
++                    "prefill kernel (layer %d)",
++                    _prefill_packed.ENV_SWITCH,
++                    layer.layer_id,
++                )
++            kd = self.k_scale if k_descale is None else k_descale
++            vd = self.v_scale if v_descale is None else v_descale
++            _prefill_packed.prefill_packed(
++                q_u,
++                k_cache.view(-1, self.page_size, layer.tp_k_head_num, layer.qk_head_dim),
++                v_cache.view(-1, self.page_size, layer.tp_v_head_num, layer.v_head_dim),
++                o,
++                cu_seqlens_q,
++                forward_batch.seq_lens.to(torch.int32),
++                pt,
++                layer.scaling,
++                kd.reshape(1).to(torch.float32),
++                vd.reshape(1).to(torch.float32),
++            )
++            return o.view(-1, layer.tp_q_head_num * layer.v_head_dim)
+         unified_attention(
+             q=q_u,
+             k=k_cache.view(-1, self.page_size, layer.tp_k_head_num, layer.qk_head_dim),
+-- 
+2.34.1

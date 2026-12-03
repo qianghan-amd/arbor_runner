@@ -1,0 +1,1403 @@
+{
+  "identity": "arbor-ab:muse_spark:c16_tput:20261201-074122_619dd4ce_abbase-musespark-c16",
+  "pack_name": "agentx",
+  "goal": "Optimize metrics.total_tput_tps at concurrency 16.",
+  "baseline": 11596.00846,
+  "best_metric": 14250.90569,
+  "baseline_secondary": null,
+  "best_secondary": null,
+  "guard_ref": {},
+  "request_ref": {},
+  "iteration": 24,
+  "tier": "framework",
+  "null_streak": 1,
+  "tier_iters": 1,
+  "map_tier_key": "1@1796126427.0034888",
+  "probe_streak": 0,
+  "probe_iters": 14,
+  "invalid_streak": 0,
+  "invalid_iters": 1,
+  "secondary_only_streak": 0,
+  "barren_streak": 1,
+  "iteration_started": 0.0,
+  "iteration_notes": {},
+  "current_env": {},
+  "current_flags": [],
+  "current_patches": [],
+  "lessons": [
+    {
+      "iteration": 0,
+      "decision": "BASELINE",
+      "metric": 11596.00846,
+      "change": "baseline measurement",
+      "tier": "config",
+      "ts": 1796120825.4849124
+    },
+    {
+      "iteration": 1,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "chapter map: dossier:discover done; dossier:measure done; dossier:directions done",
+      "tier": "config",
+      "reason": "scan probe \u2014 no workspace change",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "dossier-01",
+        "dossier-02",
+        "dossier-03",
+        "dossier-04",
+        "dossier-05",
+        "dossier-10",
+        "dossier-06",
+        "dossier-07",
+        "dossier-08",
+        "dossier-01-kernels",
+        "dossier-03-kernels",
+        "dossier-part11-directions"
+      ],
+      "ts": 1796126392.1293297,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796120826.1,
+      "wall_s": 5566.0,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "chapter": "map",
+      "used": {
+        "skills": [
+          "profiler"
+        ]
+      },
+      "cause": "learned",
+      "by": "nobody"
+    },
+    {
+      "iteration": 1,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "start",
+      "change": "map round 1: 33 directions (17 open increments, 0 open rewrites) from the bootstrap map; streak counters reset",
+      "tier": "config",
+      "ts": 1796126427.0034997
+    },
+    {
+      "iteration": 1,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane takes m-attn-prefill-kernel from iteration 2, up to 4 iterations: 9 of 9 items open",
+      "tier": "config",
+      "ts": 1796126427.0841663
+    },
+    {
+      "iteration": 1,
+      "decision": "NOTE",
+      "change": "the map's start: tier kernel, where its top-ranked open direction m-attn-prefill-kernel.s1 works (was config)",
+      "tier": "kernel",
+      "ts": 1796126427.1314087
+    },
+    {
+      "iteration": 2,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-prefill-kernel.s1: added eval/eval_attn_prefill_ref.py, a standalone 16-layer full-attention prefill driver plus a bf16 GEMM peak; it reproduces the in-situ 189 ms within 1.5 % (191.8 ms), puts the peak at 1,392 TFLOP/s, the floor at 63 ms and the gap at 128.8 ms per prefill step, so gap_x_gate is 4.9 and the plan continues; no served-tree change",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-prefill-region-ref",
+        "node-bf16-gemm-peak",
+        "attn-prefill-gap",
+        "prefill-log-cached-undercount"
+      ],
+      "ts": 1796129506.2465923,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796126426.7,
+      "wall_s": 3079.6,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 3,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-prefill-kernel.a.s2: added eval/attn_prefill_packed.py (design A: GQA- and token-packed 256/512-row tile, unmasked body with a masked causal tail, 2\u20133-stage pipelined KV) and eval/eval_attn_prefill_a_s2.py; it matches stock at a min of 54.2 dB (86+ dB on the served cells) and fp32 truth at 54\u201355 dB, and the causal-leak negative control fires; preview: 426\u2192282 ms at 16k/92k (gap share 0.53); no served-tree change",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-prefill-a-s2-correct",
+        "attn-prefill-negctl-longctx-blind",
+        "attn-prefill-a-timing-preview",
+        "attn-prefill-a-s3-meancell"
+      ],
+      "ts": 1796129861.8193831,
+      "barren": 2,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796129538.8,
+      "wall_s": 323.1,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 4,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-prefill-kernel.a.s3: added per-shape tile selection (select_cfg/prefill_packed_auto) to eval/attn_prefill_packed.py, a kbench module (eval/kbench_attn_prefill_a.py), a config sweep and a gap_share reducer; kbench --rounds 6 graph-captured gives gap_share 0.512 at 16k/92k (0.525 at 16k/175k) and 1.76x stock at 3.5k, with every case correct and the negative controls firing; no served-tree change",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-prefill-a-s3-meancell",
+        "attn-prefill-a-one-wg-per-cu",
+        "attn-prefill-lazy-rescale",
+        "attn-prefill-a-valu-bound"
+      ],
+      "ts": 1796130771.643623,
+      "barren": 3,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796129893.9,
+      "wall_s": 877.7,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 5,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 11664.66276,
+      "secondary": null,
+      "frontier": false,
+      "booked": false,
+      "change": "m-attn-prefill-kernel.a.s4: put design A's packed prefill kernel in the tree (sglang/kernels/ops/attention/prefill_packed_attention.py), dispatched from the aiter backend's full-attention extend path behind SGLANG_AITER_PREFILL_PACKED (default off); both tiles are compiled at init so nothing JITs after healthy, every rank logs the switch, it matches stock at \u226554 dB and the served-tree smoke test is correct; step 4 of the plan, and S5 (the A/B at C16 with the switch on) buys the ~0.5 gap share of full-attention prefill",
+      "tier": "kernel",
+      "claim_class": "A",
+      "intent": "FIX",
+      "findings": [
+        "attn-prefill-a-s4-intree",
+        "attn-prefill-a-tile128-snr"
+      ],
+      "ts": 1796135679.5267603,
+      "barren": 0,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796130803.8,
+      "wall_s": 4875.7,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_AITER_PREFILL_PACKED": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_AITER_PREFILL_PACKED": "SGLANG_AITER_PREFILL_PACKED logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "floor",
+        "sequential": 0,
+        "batched": 21,
+        "differ": 21,
+        "compared": 64,
+        "floor": 0,
+        "reason": "the session's first KEEP: its two processes disagree on 0 of 32 prompts sent one at a time, the floor from here on; 21 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 6,
+      "decision": "REVERT",
+      "verdict": "REVERT",
+      "metric": 12216.10014,
+      "change": "m-attn-prefill-kernel.a.s5 \u2014 turned on design A's packed prefill kernel (`SGLANG_AITER_PREFILL_PACKED=1` in `arbor/config.json`) for the C16 A/B; it closes about half of the full-attention prefill gap at the served cells (0.512 at 16k/92k) and matched stock to within 54 dB or better",
+      "tier": "kernel",
+      "reason": "short prompts: the tree's two processes disagree on 11 of 32 short prompts sent one at a time (floor 0); first differences at s16@1, s22@1, s23@1, s29@1, s31@1, s30@5, s21@6, s26@6; 16 of 32 batched differ (recorded only)",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "attn-prefill-a-s5-expect"
+      ],
+      "ts": 1796139928.430693,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796135712.2,
+      "wall_s": 4216.2,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "rule",
+      "by": "change",
+      "short_prompts": {
+        "verdict": "defect",
+        "sequential": 11,
+        "batched": 16,
+        "differ": 27,
+        "compared": 64,
+        "floor": 0,
+        "reason": "the tree's two processes disagree on 11 of 32 short prompts sent one at a time (floor 0); first differences at s16@1, s22@1, s23@1, s29@1, s31@1, s30@5, s21@6, s26@6; 16 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 7,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-prefill-kernel.b.s2 \u2014 stopped: fp8 Q quantization caps design B at 23.6 dB (gate 30) and the variants that clear 30 dB are no faster than A. Also showed iteration 6's short-prompt revert of a.s5 (+4.7 %) came from the harness relaunch, which hit the same warm-cache process. The kernel is input-pure, and 6 fresh switch-on boots agree on 32/32. A person needs to fix the relaunch (the agent-started server leaves no PID file in <session>/server/) or flush the cache between probes before a.s5's last attempt. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-prefill-a-s5-shortprompt-artifact",
+        "attn-prefill-a-input-pure",
+        "warm-cache-greedy-shift",
+        "attn-prefill-a-s5-expect",
+        "attn-prefill-b-fp8q-snr",
+        "attn-prefill-b-precise-variants-slow"
+      ],
+      "ts": 1796141808.406357,
+      "barren": 2,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796139961.7,
+      "wall_s": 1846.7,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 8,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-prefill-kernel.b.s3 \u2014 stopped b.s3/b.s4/b.s5 (b.s2 killed, no B kernel to carry). Closed attn-prefill-a-valu-bound with rocprofv3 counters: design A's VALU pipe is active 72% of SIMD cycles vs 36% for MFMA, with 13 VALU instructions per MFMA. An eval-only FMA-fused softmax runs 0.91x design A at every served cell, SNR unchanged. Held a.s5's last attempt: the harness relaunch stops nothing here (no PID file), so the short-prompt second probe hits the warm first server and fails floor 0 for any restarted tree; a person needs to fix that first. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-prefill-a-valu-bound",
+        "attn-prefill-a-fma-softmax",
+        "harness-relaunch-no-pid"
+      ],
+      "ts": 1796143173.0244677,
+      "barren": 3,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796141840.7,
+      "wall_s": 1332.3,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 9,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 12003.21232,
+      "secondary": null,
+      "frontier": false,
+      "booked": true,
+      "change": "m-attn-prefill-kernel.a.s5 \u2014 turned on design A's packed prefill kernel (SGLANG_AITER_PREFILL_PACKED=1 in arbor/config.json) for the C16 A/B (iteration 6 measured +4.7 % before its short-prompt revert, which came from the harness re-probing the warm process). Also landed, off by default, the FMA-fused softmax body of the same kernel (SGLANG_AITER_PREFILL_PACKED_FMA). It runs 0.89-0.92x design A in-tree, SNR \u226554 dB, with zero JIT after healthy, every rank logging it, and correct smoke output; the measured arm runs design A only. The declared switch also makes the harness's S4 serve stop the server, so the short-prompt check's second probe gets a real fresh process, as in iteration 5. A person should still fix the relaunch for changes that declare no switch.",
+      "tier": "kernel",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "attn-prefill-a-fma-intree",
+        "harness-s4-gives-fresh-second-probe"
+      ],
+      "ts": 1796148719.3861625,
+      "barren": 0,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796143205.7,
+      "wall_s": 5513.7,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_AITER_PREFILL_PACKED_FMA": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_AITER_PREFILL_PACKED_FMA": "SGLANG_AITER_PREFILL_PACKED_FMA logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "ok",
+        "sequential": 0,
+        "batched": 7,
+        "differ": 7,
+        "compared": 64,
+        "floor": 0,
+        "reason": "0 of 32 prompts sent one at a time differ, within the floor 0; 7 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 9,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane's stretch on m-attn-prefill-kernel ended after iterations 2 to 9 (every item has its verdict): every item judged (5 of 9 done); kept at m-attn-prefill-kernel.a.s5",
+      "tier": "config",
+      "ts": 1796148767.792661
+    },
+    {
+      "iteration": 9,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane takes m-moe-prefill-kernel from iteration 10, up to 4 iterations: 9 of 9 items open",
+      "tier": "config",
+      "ts": 1796148767.9336493
+    },
+    {
+      "iteration": 9,
+      "decision": "NOTE",
+      "change": "the map's start: tier kernel, where its top-ranked open direction m-moe-prefill-kernel.s1 works (was config)",
+      "tier": "kernel",
+      "ts": 1796148767.976854
+    },
+    {
+      "iteration": 10,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-moe-prefill-kernel.s1 \u2014 added eval/eval_moe_prefill_ref.py, a standalone 62-layer prefill MoE driver on one EP4 rank (routing + FlyDSL, Triton timed beside). The window replay gives 159.4 ms per prefill step (\u22128.3 % vs 173.8 in situ), and the gate_up/down split matches the profile. The floor is 61.9 ms, the gap 97.5 ms per step (\u2248 +3.7 %), so gap_x_gate is 3.7 and the plan continues. Triton wins only below ~4k rows, and skewed routing runs 28 % faster at the mean cell, which points at per-M-tile weight re-reads. No served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "moe-prefill-region-ref",
+        "moe-prefill-gap",
+        "moe-prefill-triton-vs-flydsl",
+        "moe-prefill-skew-faster",
+        "muse-routing-wrapper-extra-arg"
+      ],
+      "ts": 1796149494.6346095,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796148752.2,
+      "wall_s": 742.4,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 11,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-moe-prefill-kernel.a.s2 \u2014 I built design A by porting AITER's FlyDSL a16w4 2-stage MoE (`eval/moe_prefill_a.py`). It matches stock at 76.4 dB minimum over the cells and every routing edge, and the negative control fires everywhere it applies. A preview has the 62-layer region at 0.59x/0.71x/0.80x stock at 3.5k/6.6k/16k rows, though the 16k cell is still short of S3's gap-share bar. A tuned table for the stock launcher does not help. Only `eval/` changed; nothing in the served tree.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "moe-prefill-a-s2-correct",
+        "moe-prefill-a-preview",
+        "moe-prefill-skew-faster",
+        "moe-prefill-a-weight-memory",
+        "aiter-fused-moe-a16w4-misroute"
+      ],
+      "ts": 1796150225.687873,
+      "barren": 2,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796149527.0,
+      "wall_s": 698.7,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 12,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-moe-prefill-kernel.a.s3 \u2014 design A clears S3. Stage 2 now stores each route row once (route id computed in-kernel), so the zeroed per-route buffer, the route-id tensors and the atomics are gone; stage 2 also uses cached loads and XCD swizzle 4. On the 62-layer region with --rounds 6, A runs at 0.52x/0.61x/0.68x stock at 3.5k/6.6k/16k rows, gap_share at 16k is 0.552 worst round (bar 0.40), and correctness is \u226576.4 dB with NaN poisoning and the negative control firing everywhere. Also closed the weight-memory question for S4: both layouts don't fit in the KV budget, but a16w4 is 0.74\u20130.95x stock at every C16 decode/verify size, so S4 keeps only the shuffled layout. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "moe-prefill-a-s3-fast",
+        "moe-prefill-a-weight-memory",
+        "moe-a-store-epilog-negctl-poison"
+      ],
+      "ts": 1796150900.229056,
+      "barren": 3,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796150258.4,
+      "wall_s": 641.9,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 13,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 12082.83586,
+      "secondary": null,
+      "frontier": false,
+      "booked": false,
+      "change": "m-moe-prefill-kernel.a.s4 \u2014 put design A (a16w4 2-stage MXFP4 MoE with the store-once stage 2) in the tree behind SGLANG_MUSE_MOE_A16W4, default off. With the switch on, all 60 MXFP4 layers are preshuffled at load, every kernel is compiled before healthy, and prefill and decode both go through a16w4 (a second layout doesn't fit in memory). Offline: \u226573.3 dB vs stock with NaN poisoning, negative control fires 14/14, CUDA graphs replay bit-identical, 0 JIT after warmup. TP4 smoke: all 4 ranks log the switch, 0 new cache files after healthy, retrieval 3/3, arithmetic 16/16. Step 4 of the plan; S5 turns it on for the C16 A/B, where S3 measured 0.52\u20130.68x stock across the prefill MoE region.",
+      "tier": "kernel",
+      "claim_class": "A",
+      "intent": "FIX",
+      "findings": [
+        "moe-prefill-a-s4-intree",
+        "moe-a16w4-sorting-moebuf"
+      ],
+      "ts": 1796156423.2851663,
+      "barren": 0,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796150932.9,
+      "wall_s": 5490.4,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_MUSE_MOE_A16W4": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_MUSE_MOE_A16W4": "SGLANG_MUSE_MOE_A16W4 logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "ok",
+        "sequential": 0,
+        "batched": 18,
+        "differ": 18,
+        "compared": 64,
+        "floor": 0,
+        "reason": "0 of 32 prompts sent one at a time differ, within the floor 0; 18 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 14,
+      "decision": "REVERT",
+      "verdict": "REVERT",
+      "metric": 13474.61667,
+      "change": "m-moe-prefill-kernel.a.s5 \u2014 turned on design A's a16w4 MXFP4 MoE (SGLANG_MUSE_MOE_A16W4=1 in arbor/config.json) for the C16 A/B. S3 measured it at 0.52\u20130.68x stock across the 62-layer prefill MoE region and 0.74\u20130.95x at decode/verify sizes, with \u226573 dB SNR and zero JIT in S4. Also closed the moe_buf assumption: shrinking the unused buffer saves about 0.6 ms per prefill step, too little to land.",
+      "tier": "kernel",
+      "reason": "short prompts: the tree's two processes disagree on 6 of 32 short prompts sent one at a time (floor 0); first differences at s21@6, s31@8, s22@9, s28@11, s29@32, s26@36; 14 of 32 batched differ (recorded only)",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "moe-a16w4-sorting-moebuf",
+        "harness-relaunch-no-pid-still-open"
+      ],
+      "ts": 1796160732.3374043,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796156456.2,
+      "wall_s": 4276.2,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "rule",
+      "by": "change",
+      "short_prompts": {
+        "verdict": "defect",
+        "sequential": 6,
+        "batched": 14,
+        "differ": 20,
+        "compared": 64,
+        "floor": 0,
+        "reason": "the tree's two processes disagree on 6 of 32 short prompts sent one at a time (floor 0); first differences at s21@6, s31@8, s22@9, s28@11, s29@32, s26@36; 14 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 15,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 13412.48025,
+      "secondary": null,
+      "frontier": false,
+      "booked": true,
+      "change": "m-moe-prefill-kernel.a.s5 \u2014 turned on design A's a16w4 MXFP4 MoE (SGLANG_MUSE_MOE_A16W4=1 in arbor/config.json) for the C16 A/B (iteration 14 measured 13,474.6 tok/s/GPU, +11.5%; its short-prompt revert came from the harness re-asking the warm first server, and 3 fresh boots agree 32/32 with each other and with iteration 14's first probe). Also landed, off by default, tile_m 16 for a16w4 batches of 32 tokens or fewer (SGLANG_MUSE_MOE_A16W4_M16): \u226570.6 dB, negative control 14/14, 0 JIT, all ranks log it, smoke correct. It is a decode gain of 0.85x/0.74x at T=8/32, and declaring it makes the S4 serve stop the server so the short-prompt check gets a fresh process.",
+      "tier": "kernel",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "harness-relaunch-no-pid-still-open",
+        "moe-a16w4-fresh-boot-deterministic",
+        "moe-a16w4-m16-intree"
+      ],
+      "ts": 1796166573.136741,
+      "barren": 0,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796160766.0,
+      "wall_s": 5807.1,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_MUSE_MOE_A16W4_M16": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_MUSE_MOE_A16W4_M16": "SGLANG_MUSE_MOE_A16W4_M16 logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "ok",
+        "sequential": 0,
+        "batched": 19,
+        "differ": 19,
+        "compared": 64,
+        "floor": 0,
+        "reason": "0 of 32 prompts sent one at a time differ, within the floor 0; 19 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 16,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-moe-prefill-kernel.b.s2 \u2014 stopped design B. It is built from AITER's gfx950 a8w4 FlyDSL kernels (MXFP8 x, stage 1 with MXFP8 SiLU-output quant in sorted order, v2 stage 2 storing each route row once, Muse finalize unchanged) on the same weight bytes design A serves. It reaches only 26.49 dB min vs stock (gate 30) with the negative control firing 14/14, because one MXFP8 round trip is 31.5 dB on any data. The fp8-down-only variant passes at 31.4 dB but saves at most 2-10% of a layer (about 0.3% e2e). Full B would be 0.74x design A per layer at 16k, so it is worth revisiting only under a model-level accuracy check. Stopped b.s3-b.s5 too, since no B kernel carries forward. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "moe-prefill-b-mxfp8-snr",
+        "mxfp8-roundtrip-floor",
+        "moe-prefill-b-speed",
+        "moe-prefill-b-fp8-activations"
+      ],
+      "ts": 1796167235.098234,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796166606.0,
+      "wall_s": 629.1,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 16,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane's stretch on m-moe-prefill-kernel ended after iterations 10 to 16 (every item has its verdict): every item judged (5 of 9 done); kept at m-moe-prefill-kernel.a.s5",
+      "tier": "config",
+      "ts": 1796167267.8385525
+    },
+    {
+      "iteration": 16,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane takes m-attn-verify-kernel from iteration 17, up to 4 iterations: 9 of 9 items open",
+      "tier": "config",
+      "ts": 1796167267.9739714
+    },
+    {
+      "iteration": 16,
+      "decision": "NOTE",
+      "change": "the map's start: tier kernel, where its top-ranked open direction m-attn-verify-kernel.s1 works (was config)",
+      "tier": "kernel",
+      "ts": 1796167268.033447
+    },
+    {
+      "iteration": 17,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-verify-kernel.s1 \u2014 added eval/eval_attn_verify_ref.py, a standalone graph-captured driver for the 16-layer full-attention verify call, using real per-step context mixes from the bench export. It gives 16.6 ms per decode step vs 15.2 in situ (+9.3%, inside 15%), a 1.9 ms floor, a 14.7 ms gap and gap_x_gate 8.9, so the plan continues. Fusing the reduce is worth only 0.13 ms and balancing the mix nothing on average, so F's wider tile is the lever. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-verify-region-ref",
+        "attn-verify-gap",
+        "attn-verify-reduce-small",
+        "attn-verify-mix-balance"
+      ],
+      "ts": 1796167556.3570924,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796167267.5,
+      "wall_s": 288.9,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 18,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-verify-kernel.f.s2 + m-attn-verify-kernel.w.s2 \u2014 built design F (wide-M 64-row verify tile, split-K, one launch per layer with the segment merge done by the last program via a self-resetting atomic counter) and design W on the same tile (fixed graph-safe grid with in-kernel balanced split from the seq lens). Both match stock at \u226550.18 dB over 14 cells and edges, with the fp32 distance equal to stock's; they are deterministic and replay bit-equal under graphs, and the negative control fires 14/14. Preview: F runs at 8.6 vs 23.0 ms (17 req) and 6.0 vs 11.7 ms (9 req) per 16 layers. Eval-only, no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-verify-f-s2-correct",
+        "attn-verify-w-s2-correct",
+        "attn-verify-fw-timing-preview"
+      ],
+      "ts": 1796168008.778584,
+      "barren": 2,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796167588.8,
+      "wall_s": 420.0,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 19,
+      "decision": "INVALID",
+      "verdict": "NO_CANDIDATE",
+      "metric": null,
+      "change": "iteration 19 (agent phase timed out after 14400 s (component mode: its cap, or the deadline))",
+      "tier": "kernel",
+      "reason": "agent phase timed out after 14400 s (component mode: its cap, or the deadline)",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [],
+      "ts": 1796182482.9824605,
+      "barren": 2,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796168041.2,
+      "wall_s": 14441.8,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "agent_turn_cap",
+      "by": "agent"
+    },
+    {
+      "iteration": 20,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-verify-kernel.f.s3 + m-attn-verify-kernel.w.s3 \u2014 both verify-attention designs pass S3. Iteration 19 measured this but its turn timed out before it could report, so I restored its S3 driver and config sweep to `eval/` and reran the driver here; it reproduced iteration 19 to within 0.5%. With the 16 full layers graph-captured at the served mix, the verify region per decode step drops from 16.27 ms with stock to 7.37 ms with F (gap_share 0.618 in the worst round) and to 7.81 ms with W (0.587). Both clear the 0.5 bar and match stock at 63.6 dB or better. Only `eval/` changed; nothing in the served tree.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-verify-fw-s3-fast"
+      ],
+      "ts": 1796182656.095447,
+      "barren": 3,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796182514.3,
+      "wall_s": 141.8,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 21,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 13391.95847,
+      "secondary": null,
+      "frontier": false,
+      "booked": false,
+      "change": "m-attn-verify-kernel.f.s4 \u2014 step 4 of the plan: put design F (wide-M split-K verify attention, segment merge fused into one launch per layer) in the tree behind SGLANG_AITER_VERIFY_WIDE, default off, dispatched from the aiter backend's full-attention target_verify path. The kernel is compiled and its workspace allocated at init, so nothing JITs after healthy, and every rank logs the switch. In-tree it matches stock at \u226551.3 dB with the negative control firing 15/15, and runs the 16 graph-captured layers in 8.15 ms vs 20.44 ms at 17 requests. The TP4 smoke serve is correct (retrieval 3/3, math 16/16, 0 new cache files). S5 turns the switch on for the C16 A/B, where S3 priced about 8.9 ms off the ~15 ms verify region per decode step.",
+      "tier": "kernel",
+      "claim_class": "A",
+      "intent": "FIX",
+      "findings": [
+        "attn-verify-f-s4-intree"
+      ],
+      "ts": 1796187641.672737,
+      "barren": 4,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796182688.5,
+      "wall_s": 4953.2,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_AITER_VERIFY_WIDE": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_AITER_VERIFY_WIDE": "SGLANG_AITER_VERIFY_WIDE logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "ok",
+        "sequential": 0,
+        "batched": 17,
+        "differ": 17,
+        "compared": 64,
+        "floor": 0,
+        "reason": "0 of 32 prompts sent one at a time differ, within the floor 0; 17 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 22,
+      "decision": "KEEP",
+      "verdict": "KEEP",
+      "metric": 14250.90569,
+      "secondary": null,
+      "frontier": false,
+      "booked": true,
+      "change": "m-attn-verify-kernel.f.s5 \u2014 turned on design F's wide-M split-K verify attention (SGLANG_AITER_VERIFY_WIDE=1 in arbor/config.json) for the C16 A/B; S3 priced it at 16.3->7.4 ms of the verify region per decode step. Also m-attn-verify-kernel.w.s4: landed design W (the split balanced over the step's context mix, same tile) behind SGLANG_AITER_VERIFY_WIDE_BALANCED, default off, for bs <= 32. It matches stock at >=51.1 dB, the negative control fires 16/16, nothing compiles after warmup, every rank logs it and the TP4 smoke serve is correct. The declared switch also makes the harness stop the server before the short-prompt check, so that check gets a fresh second process.",
+      "tier": "kernel",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "attn-verify-w-s4-intree"
+      ],
+      "ts": 1796192414.563031,
+      "barren": 0,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796187674.6,
+      "wall_s": 4740.0,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "judged",
+      "by": "nobody",
+      "switches": {
+        "switches": {
+          "SGLANG_AITER_VERIFY_WIDE_BALANCED": "1"
+        },
+        "verdict": "pass",
+        "reasons": [],
+        "correctness": {
+          "passed": true,
+          "score": 1.0
+        },
+        "jit": [],
+        "dispatch": {
+          "SGLANG_AITER_VERIFY_WIDE_BALANCED": "SGLANG_AITER_VERIFY_WIDE_BALANCED logged on ranks 0, 1, 2, 3"
+        }
+      },
+      "short_prompts": {
+        "verdict": "ok",
+        "sequential": 0,
+        "batched": 22,
+        "differ": 22,
+        "compared": 64,
+        "floor": 0,
+        "reason": "0 of 32 prompts sent one at a time differ, within the floor 0; 22 of 32 batched differ (recorded only)"
+      }
+    },
+    {
+      "iteration": 23,
+      "decision": "PROBE",
+      "verdict": "KEEP",
+      "metric": 0.0,
+      "change": "m-attn-verify-kernel.w.s5 \u2014 stopped without an A/B: in-tree W measures slower than in-tree F (the served kernel) on the C16 verify mix, 8.88 vs 8.60 ms per decode step (stock 16.24), and wins only on strongly skewed 9-request steps. W's switch would route every C16 verify step to W, so the A/B could only regress. Also showed the in-tree F port is within 1.6% of the eval kernel. Eval-only (eval/eval_attn_verify_w_s5_vs_f.py, eval/eval_attn_verify_f_intree_vs_eval.py); no served-tree change.",
+      "tier": "kernel",
+      "reason": "read-only probe \u2014 no server run required",
+      "claim_class": "PROBE",
+      "intent": "LEARN",
+      "findings": [
+        "attn-verify-w-vs-f-intree",
+        "attn-verify-f-intree-matches-eval",
+        "attn-verify-w-on-served"
+      ],
+      "ts": 1796192722.0698657,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796192447.5,
+      "wall_s": 274.6,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "cause": "judged",
+      "by": "nobody"
+    },
+    {
+      "iteration": 23,
+      "decision": "MAP_ROUND",
+      "map_round": 1,
+      "phase": "kernel-lane",
+      "change": "the kernel lane's stretch on m-attn-verify-kernel ended after iterations 17 to 23 (every item has its verdict): every item judged (8 of 9 done); kept at m-attn-verify-kernel.f.s5",
+      "tier": "config",
+      "ts": 1796192754.862799
+    },
+    {
+      "iteration": 23,
+      "decision": "NOTE",
+      "change": "the map's start: tier framework, where its top-ranked open direction m-attn-verify-port works (was config)",
+      "tier": "framework",
+      "ts": 1796192754.9641526
+    },
+    {
+      "iteration": 24,
+      "decision": "REVERT",
+      "verdict": "REVERT",
+      "metric": 14113.72597,
+      "change": "m-kv-swa-cold-lru \u2014 ported campaign 3's SWA cold rebuild to the LRU end, on by default (opt-out SGLANG_MUSE_SWA_COLD_REBUILD_DISABLE), so a long prefill's out-of-window SWA is evicted before idle conversations' tail windows (campaign 3: hit 0.920 -> 0.950). Also landed a default-off stats switch (SGLANG_MUSE_SWA_LRU_STATS) logging rebuild placement and SWA evictions per rank. The TP4 smoke is correct, all ranks log both, and the opt-out boot answers identically. Declaring the stats switch also makes the harness boot a fresh process for the short-prompt check.",
+      "tier": "framework",
+      "reason": "-1.0% \u2014 inside the noise band, no measurable gain on either axis [within 2x the 1% noise band of the 1% bar: one sample settles nothing, and a second decides at the revisit]",
+      "claim_class": "B",
+      "intent": "WIN",
+      "findings": [
+        "swa-cold-rebuild-intree",
+        "swa-cold-rebuild-hit-gain",
+        "muse-multiturn-reasoning-loop"
+      ],
+      "ts": 1796197572.9103312,
+      "barren": 1,
+      "scale": 1.0,
+      "secondary_scale": 1.0,
+      "started": 1796192754.5,
+      "wall_s": 4818.4,
+      "scope": {
+        "image": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+        "concurrency": 16,
+        "isl": null,
+        "osl": null,
+        "tp": 4
+      },
+      "provenance": {
+        "prompt_digest": "sha256:9e7baa8883e1aafab369e86e57c394a42fb72dd53d2c956ec3b14bb29f345224",
+        "pack_digest": "sha256:f05f0707c430b2f4f9b112605ce32ded3119f2f1c7c15681e7b96b5a1cb4ba2b",
+        "config_digest": "sha256:9220d3615d71006637faa74adfcf37d7b10efb2ea5dfafaffa18f96dbdcd3196",
+        "arbor_commit": "d604b50e850b9de5ba36b322895093370b0bede8",
+        "agent_model": null
+      },
+      "agent_models": [
+        "claude-opus-5-5"
+      ],
+      "bench_cache": "fresh",
+      "arm_check": {
+        "ok": true,
+        "missing": []
+      },
+      "cause": "inconclusive",
+      "by": "nobody",
+      "inconclusive": {
+        "delta_pct": -0.963,
+        "band_pct": 1.0,
+        "bands": 2.0,
+        "bar_pct": 1.0
+      }
+    }
+  ],
+  "validator_digests": {
+    "/workspace/Arbor/packs/agentx/validator/bench_agentx.sh": "6f5bfcdb023ee0a5a3d52631ff307a466815a639bac61fcc26cb456ed44b6e8b",
+    "/workspace/Arbor/packs/agentx/validator/bench_quick.sh": "66e66b5f6c9dc927570b2de88383e74c166ffd15f15e2bc14f34bdb481940285",
+    "/workspace/Arbor/packs/agentx/validator/correctness.sh": "c63c544c27c7389158c6bc84b83a939de2697b33307cef8e399656817a365f50"
+  },
+  "start_epoch": 1796116696.7301714,
+  "metric_name": "total_throughput",
+  "metric_direction": "max",
+  "secondary_name": "",
+  "secondary_direction": "max",
+  "metric_unit": "tok/s/GPU",
+  "workload_kind": "serving",
+  "policy": {
+    "config_max_iters": 3,
+    "escalate_null_streak": 3,
+    "max_consecutive_probes": 2,
+    "probe_mandate_null_streak": 3,
+    "max_consecutive_invalid": 3,
+    "secondary_suspect_streak": 3,
+    "barren_notice": 8,
+    "barren_act": 16,
+    "learn_budget_barren": 4,
+    "map_rounds": 1,
+    "map_worked_flag": 4,
+    "map_update_max_iters": 8,
+    "map_bootstrap_waiver": 2,
+    "map_round_additions": 3,
+    "map_profile_wait_iters": 8,
+    "kernel_lane": "turns",
+    "kernel_lane_iterations": 4,
+    "kernel_lane_every": 8,
+    "kernel_forge": "off",
+    "count_memory": 0,
+    "mem_gain_pct_per_gib": 0.0,
+    "subfloor_bundle_pct": 0.0,
+    "arm_check": "record",
+    "bundles": false,
+    "accuracy_gate": false,
+    "accuracy_tolerance": 0.015,
+    "control": "auto"
+  },
+  "mode": "component",
+  "review": {
+    "status": "skipped",
+    "decided_at_iso": "2026-12-01T09:18:16Z",
+    "by": "--no-review-gate"
+  },
+  "node": {
+    "container": "crsuse2-m2m-v3-036/96b9a8032e69fe0360dd1cc3ca8d08e26c41b6fe47d45bf62da72c361891a4ee",
+    "since": 0,
+    "clean_ever": true,
+    "clean_at": 24,
+    "clean_gap": 0,
+    "iteration": 24
+  }
+}

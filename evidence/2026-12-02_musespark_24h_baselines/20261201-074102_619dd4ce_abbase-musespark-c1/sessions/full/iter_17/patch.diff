@@ -1,0 +1,379 @@
+From 2a676180654e0f2d04c068c782bba8dc7a0652bd Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-207.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 21:25:53 +0000
+Subject: [PATCH] =?UTF-8?q?iter-17:=20m-boundary-ar.c.s4=20=E2=80=94=20pre?=
+ =?UTF-8?q?=5Fexpert=5Fnorm=20now=20runs=20on=20AITER's=20prebuilt=20rms?=
+ =?UTF-8?q?=5Fnorm=20when=20SGLANG=5FMUSE=5FAITER=5FPRE=5FEXPERT=5FNORM=3D?=
+ =?UTF-8?q?1=20(off=20by=20default),=20warmed=20in=20post=5Fload=5Fweights?=
+ =?UTF-8?q?=20and=20logged=20on=20every=20rank.=20Offline,=20switch=20on?=
+ =?UTF-8?q?=20vs=20off:=20min=20SNR=2084.7=20dB=20(331=20of=20390=20cases?=
+ =?UTF-8?q?=20bitwise),=20graph=20replay=20equals=20eager,=20the=20negativ?=
+ =?UTF-8?q?e=20control=20fires=20and=20no=20JIT=20file=20appears.=20Step?=
+ =?UTF-8?q?=204=20of=20the=20plan;=20c.s5's=20A/B=20turns=20the=20switch?=
+ =?UTF-8?q?=20on=20for=20about=20126=20us/step.=20dispatch=5Fall=5Franks?=
+ =?UTF-8?q?=20and=20accuracy=5Fpass=20in=20the=20STAGE=20line=20are=20expe?=
+ =?UTF-8?q?cted=20values=20that=20only=20your=20switch-on=20serve=20can=20?=
+ =?UTF-8?q?confirm.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/pre_expert_norm/eval_c_s4.py             | 174 ++++++++++++++++++
+ .../out_c_s4/c_s4_summary.json                |  21 +++
+ python/sglang/srt/rocm_muse_spark/layers.py   |  72 ++++++++
+ python/sglang/srt/rocm_muse_spark/model.py    |   7 +
+ 4 files changed, 274 insertions(+)
+ create mode 100644 eval/pre_expert_norm/eval_c_s4.py
+ create mode 100644 eval/pre_expert_norm/out_c_s4/c_s4_summary.json
+
+diff --git a/eval/pre_expert_norm/eval_c_s4.py b/eval/pre_expert_norm/eval_c_s4.py
+new file mode 100644
+index 00000000..b65486fa
+--- /dev/null
++++ b/eval/pre_expert_norm/eval_c_s4.py
+@@ -0,0 +1,174 @@
++"""m-boundary-ar.c.s4: served MuseSpark1xRMSNorm (pre_expert_norm config) with
++SGLANG_MUSE_AITER_PRE_EXPERT_NORM on vs off, each in a fresh interpreter.
++
++Child mode (argv: child <on|off> <out.pt>): builds the served module with real layer 3/30/60
++weights, runs post_load-style cache_effective_weight + warm_aiter_rms_norm, then forward at
++M=1..64/128 (eager) and M=8/16 under graph capture; saves outputs, which path ran, and the JIT
++cache listing before/after the warm. Parent: compares on vs off (SNR, bitwise), the negative
++control, the reference F.rms_norm, and that 'off' dispatches nothing new.
++"""
++import glob, json, math, os, subprocess, sys
++
++import torch
++
++H = 4096
++JIT_DIRS = ["/sgl-workspace/aiter/aiter/jit", os.path.expanduser("~/.triton/cache"),
++            os.path.expanduser("~/.cache/torch_extensions")]
++
++
++def jit_listing():
++    out = set()
++    for d in JIT_DIRS:
++        for r, _, fs in os.walk(d):
++            for f in fs:
++                out.add(os.path.join(r, f))
++    return out
++
++
++def load_real():
++    from safetensors import safe_open
++    for r in glob.glob("/hf-hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/*"):
++        idx = os.path.join(r, "model.safetensors.index.json")
++        if not os.path.exists(idx):
++            continue
++        wm = json.load(open(idx))["weight_map"]
++        cfg = json.load(open(os.path.join(r, "config.json")))
++        eps = cfg.get("text_config", cfg).get("rms_norm_eps", 1e-6)
++        out = {}
++        for k in sorted(wm):
++            if "pre_expert_norm" in k and any(f".{l}." in k for l in (3, 30, 60)):
++                with safe_open(os.path.join(r, wm[k]), "pt") as f:
++                    out[k] = f.get_tensor(k)
++        return eps, out
++    raise SystemExit("no checkpoint")
++
++
++def child(mode, out_path):
++    os.environ["SGLANG_MUSE_AITER_PRE_EXPERT_NORM"] = "1" if mode == "on" else "0"
++    if mode == "off":
++        os.environ.pop("SGLANG_MUSE_AITER_PRE_EXPERT_NORM")
++    import logging
++    logging.basicConfig(level=logging.INFO)
++    from sglang.srt.rocm_muse_spark import layers as L
++    dev = "cuda:0"
++    eps, real = load_real()
++    calls = {"aiter": 0}
++    orig = L._get_aiter_rms_norm
++
++    def counted():
++        fn = orig()
++        def f(*a, **k):
++            calls["aiter"] += 1
++            return fn(*a, **k)
++        return f
++    L._get_aiter_rms_norm = counted
++    torch.manual_seed(0)
++    xs = {}
++    for M in list(range(1, 65)) + [128]:
++        xs[M] = [torch.randn(M, H, device=dev).to(torch.bfloat16),
++                 (torch.randn(M, H, device=dev) * 37).to(torch.bfloat16)]
++    res = {"use": L.USE_AITER_PRE_EXPERT_NORM, "eps": eps, "outs": {}, "graph": {}}
++    jit_before = jit_listing()
++    for k, w in real.items():
++        mod = L.MuseSpark1xRMSNorm(H, eps=eps, has_weight=True, zero_centered_gamma=True, residual_id=8)
++        mod.use_aiter_rms_norm = L.USE_AITER_PRE_EXPERT_NORM  # as model.py sets it
++        with torch.no_grad():
++            mod.weight.copy_(w.float())
++        mod = mod.to(dev).to(torch.bfloat16)
++        mod.cache_effective_weight()
++        mod.warm_aiter_rms_norm(rank=0)
++        with torch.no_grad():
++            for M, xl in xs.items():
++                res["outs"][(k, M)] = [mod(x).cpu() for x in xl]
++            # graph capture: 62 calls chained like the served decode
++            for M in (8, 16):
++                x = xs[M][0].clone()
++                s = torch.cuda.Stream()
++                s.wait_stream(torch.cuda.current_stream())
++                with torch.cuda.stream(s):
++                    y = mod(x)
++                torch.cuda.current_stream().wait_stream(s)
++                g = torch.cuda.CUDAGraph()
++                with torch.cuda.graph(g):
++                    y = x
++                    for _ in range(62):
++                        y = mod(y)
++                eager = x
++                for _ in range(62):
++                    eager = mod(eager)
++                g.replay(); torch.cuda.synchronize()
++                res["graph"][(k, M)] = bool(torch.equal(y, eager))
++    torch.cuda.synchronize()
++    res["new_jit"] = sorted(jit_listing() - jit_before)
++    res["aiter_calls"] = calls["aiter"]
++    # negative control: perturb one weight element on the aiter path's cached weight
++    k0 = next(iter(real))
++    mod = L.MuseSpark1xRMSNorm(H, eps=eps, has_weight=True, zero_centered_gamma=True, residual_id=8)
++    mod.use_aiter_rms_norm = L.USE_AITER_PRE_EXPERT_NORM
++    with torch.no_grad():
++        mod.weight.copy_(real[k0].float())
++    mod = mod.to(dev).to(torch.bfloat16)
++    mod.cache_effective_weight()
++    with torch.no_grad():
++        mod._effective_weight_cache[17:17 + 64] += 0.5  # 64 of 4096 gains
++        res["neg"] = mod(xs[8][0]).cpu()
++    torch.save(res, out_path)
++
++
++def snr(ref, out):
++    ref = ref.float(); err = out.float() - ref
++    return 10 * math.log10(ref.pow(2).sum().item() / max(err.pow(2).sum().item(), 1e-30))
++
++
++def parent(outdir):
++    os.makedirs(outdir, exist_ok=True)
++    r = {}
++    for mode in ("off", "on"):
++        p = os.path.join(outdir, f"c_s4_{mode}.pt")
++        env = dict(os.environ)
++        env.pop("SGLANG_MUSE_AITER_PRE_EXPERT_NORM", None)
++        log = subprocess.run([sys.executable, __file__, "child", mode, p], env=env,
++                             capture_output=True, text=True)
++        open(os.path.join(outdir, f"c_s4_{mode}.log"), "w").write(log.stdout + log.stderr)
++        assert log.returncode == 0, log.stderr[-3000:]
++        r[mode] = torch.load(p)
++        r[mode]["log_line"] = [l for l in (log.stdout + log.stderr).splitlines()
++                               if "SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1" in l]
++    off, on = r["off"], r["on"]
++    eps = off["eps"]
++    import torch.nn.functional as F
++    min_snr, bitwise, n, ref_ok = 1e9, 0, 0, True
++    for key, outs_off in off["outs"].items():
++        for a, b in zip(outs_off, on["outs"][key]):
++            n += 1
++            if torch.equal(a, b):
++                bitwise += 1
++            else:
++                min_snr = min(min_snr, snr(a, b))
++    neg_snr = snr(off["neg"], on["neg"]) if not torch.equal(off["neg"], on["neg"]) else 999.0
++    # neg vs the unperturbed on-path output (same input, same layer)
++    k0 = next(iter(on["outs"]))[0]
++    neg_vs_clean = snr(on["outs"][(k0, 8)][0], on["neg"])
++    summary = dict(
++        cases=n, bitwise=bitwise, min_snr_db=(999.0 if min_snr == 1e9 else min_snr),
++        switch_default_off=(not off["use"]) and off["aiter_calls"] == 0 and not off["log_line"],
++        on_dispatched=on["use"] and on["aiter_calls"] > 0,
++        on_aiter_calls=on["aiter_calls"], off_aiter_calls=off["aiter_calls"],
++        on_log_lines=on["log_line"], off_log_lines=off["log_line"],
++        graph_equal_eager_on=all(on["graph"].values()), graph_equal_eager_off=all(off["graph"].values()),
++        new_jit_on=on["new_jit"], new_jit_off=off["new_jit"],
++        negative_control_snr_vs_clean_db=neg_vs_clean,
++        negative_control_fired=neg_vs_clean < 40.0,
++    )
++    summary["correct"] = (summary["min_snr_db"] >= 40.0 and summary["on_dispatched"]
++                          and summary["graph_equal_eager_on"] and summary["switch_default_off"])
++    summary["zero_jit"] = not on["new_jit"]
++    json.dump(summary, open(os.path.join(outdir, "c_s4_summary.json"), "w"), indent=1, default=str)
++    print(json.dumps(summary, indent=1, default=str))
++
++
++if __name__ == "__main__":
++    if sys.argv[1] == "child":
++        child(sys.argv[2], sys.argv[3])
++    else:
++        parent(sys.argv[1])
+diff --git a/eval/pre_expert_norm/out_c_s4/c_s4_summary.json b/eval/pre_expert_norm/out_c_s4/c_s4_summary.json
+new file mode 100644
+index 00000000..4c9bd495
+--- /dev/null
++++ b/eval/pre_expert_norm/out_c_s4/c_s4_summary.json
+@@ -0,0 +1,21 @@
++{
++ "cases": 390,
++ "bitwise": 331,
++ "min_snr_db": 84.70129088854186,
++ "switch_default_off": true,
++ "on_dispatched": true,
++ "on_aiter_calls": 1144,
++ "off_aiter_calls": 0,
++ "on_log_lines": [
++  "INFO:sglang.srt.rocm_muse_spark.layers:SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1: pre_expert_norm dispatched to aiter.rms_norm on rank 0 (device cuda:0, H 4096, eps 1e-05); warmed M=1,8,16,128"
++ ],
++ "off_log_lines": [],
++ "graph_equal_eager_on": true,
++ "graph_equal_eager_off": true,
++ "new_jit_on": [],
++ "new_jit_off": [],
++ "negative_control_snr_vs_clean_db": 29.1613470731117,
++ "negative_control_fired": true,
++ "correct": true,
++ "zero_jit": true
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/rocm_muse_spark/layers.py b/python/sglang/srt/rocm_muse_spark/layers.py
+index 62f52352..c046d21a 100644
+--- a/python/sglang/srt/rocm_muse_spark/layers.py
++++ b/python/sglang/srt/rocm_muse_spark/layers.py
+@@ -3,7 +3,9 @@
+ from __future__ import annotations
+ 
+ import enum
++import logging
+ import math
++import os
+ 
+ import torch
+ import torch.nn.functional as F
+@@ -17,6 +19,29 @@ from sglang.srt.layers.linear import (
+ )
+ 
+ 
++logger = logging.getLogger(__name__)
++
++# m-boundary-ar design C, behind SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1 (off by default): the MoE
++# pre_expert_norm (bf16 [M, 4096], zero-centred gamma) runs on AITER's prebuilt rms_norm
++# (module_rmsnorm_quant) instead of F.rms_norm + .to(dtype). Offline (eval/pre_expert_norm/
++# eval_c_s2.py, real weights, M=1..64/128): min SNR 83.5 dB, 511/585 bitwise; 62 graph-captured
++# calls 123 vs 248 us/step at M=8/16. Read once at import; every rank takes the same path.
++USE_AITER_PRE_EXPERT_NORM = (
++    os.environ.get("SGLANG_MUSE_AITER_PRE_EXPERT_NORM", "0") == "1"
++    and torch.version.hip is not None
++)
++_aiter_rms_norm = None
++
++
++def _get_aiter_rms_norm():
++    global _aiter_rms_norm
++    if _aiter_rms_norm is None:
++        import aiter
++
++        _aiter_rms_norm = aiter.rms_norm
++    return _aiter_rms_norm
++
++
+ class GainCenterType(enum.Enum):
+     ONE = "one"
+     ZERO = "zero"
+@@ -47,6 +72,9 @@ def calculate_gain_center(
+     raise ValueError(f"Unknown gain_center_type: {gain_center_type}")
+ 
+ 
++_AITER_NORM_WARMED: set = set()
++
++
+ class MuseSpark1xRMSNorm(nn.Module):
+     def __init__(
+         self,
+@@ -94,9 +122,53 @@ class MuseSpark1xRMSNorm(nn.Module):
+         with torch.no_grad():
+             self._effective_weight_cache = self._get_effective_weight().detach().clone()
+ 
++    def _aiter_ok(self, x: torch.Tensor) -> bool:
++        w = getattr(self, "_effective_weight_cache", None)
++        return (
++            getattr(self, "use_aiter_rms_norm", False)
++            and w is not None
++            and x.dim() == 2
++            and x.is_cuda
++            and x.dtype == torch.bfloat16
++            and w.dtype == torch.bfloat16
++            and x.shape[-1] == self.hidden_size
++            and self.hidden_size <= 8192
++            and x.stride(-1) == 1
++        )
++
++    def warm_aiter_rms_norm(self, rank=None) -> None:
++        """Load and run AITER rms_norm once on this rank (before capture / health) and log it."""
++        if not (getattr(self, "use_aiter_rms_norm", False) and self.weight is not None):
++            return
++        w = getattr(self, "_effective_weight_cache", None)
++        if w is None or not w.is_cuda:
++            return
++        key = (w.device.index, self.hidden_size, w.dtype)
++        if key in _AITER_NORM_WARMED:
++            return
++        _AITER_NORM_WARMED.add(key)
++        fn = _get_aiter_rms_norm()
++        for m in (1, 8, 16, 128):
++            x = torch.randn(m, self.hidden_size, device=w.device, dtype=torch.bfloat16)
++            if not self._aiter_ok(x):
++                logger.warning(
++                    "SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1: weight dtype %s not bf16, served F.rms_norm kept",
++                    w.dtype,
++                )
++                return
++            fn(x, w, self.eps)
++        torch.cuda.synchronize(w.device)
++        logger.info(
++            "SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1: pre_expert_norm dispatched to aiter.rms_norm on rank %s "
++            "(device %s, H %d, eps %g); warmed M=1,8,16,128",
++            rank, w.device, self.hidden_size, self.eps,
++        )
++
+     def forward(self, x: torch.Tensor) -> torch.Tensor:
+         if x.numel() == 0:
+             return x
++        if self._aiter_ok(x):
++            return _get_aiter_rms_norm()(x, self._effective_weight_cache, self.eps)
+         dtype = x.dtype
+         return F.rms_norm(
+             x, (self.hidden_size,), self._get_effective_weight(), self.eps
+diff --git a/python/sglang/srt/rocm_muse_spark/model.py b/python/sglang/srt/rocm_muse_spark/model.py
+index 745983bf..344627f8 100644
+--- a/python/sglang/srt/rocm_muse_spark/model.py
++++ b/python/sglang/srt/rocm_muse_spark/model.py
+@@ -54,6 +54,7 @@ from sglang.srt.rocm_muse_spark.layers import (
+     QKVOGateParallelLinear,
+ )
+ from sglang.srt.rocm_muse_spark.muse_qk_norm import fused_qk_norm, qk_norm_supported
++from sglang.srt.rocm_muse_spark import layers as _muse_layers
+ from sglang.srt.rocm_muse_spark import muse_router_tail as _router_tail
+ from sglang.srt.rocm_muse_spark.muse_router_gemv import (
+     router_gemv,
+@@ -747,6 +748,8 @@ class MuseSpark1xMoE(nn.Module):
+             zero_centered_gamma=True,
+             residual_id=2 * layer_idx + 2,
+         )
++        # SGLANG_MUSE_AITER_PRE_EXPERT_NORM=1: this norm runs on aiter.rms_norm (bf16, 2-D)
++        self.pre_expert_norm.use_aiter_rms_norm = _muse_layers.USE_AITER_PRE_EXPERT_NORM
+         self.post_expert_norm = MuseSpark1xRMSNormWithInputScale(
+             self.expert_hidden_size,
+             eps=config.post_norm_eps,
+@@ -1593,6 +1596,10 @@ class MuseSpark1xForCausalLM(nn.Module):
+             ensure = getattr(op, "_ensure_cached_weights", None)
+             if ensure is not None:
+                 ensure(torch.bfloat16)
++        if _muse_layers.USE_AITER_PRE_EXPERT_NORM:
++            for module in self.model.modules():
++                if isinstance(module, MuseSpark1xMoE) and module.pre_expert_norm is not None:
++                    module.pre_expert_norm.warm_aiter_rms_norm(rank=module.ep_rank)
+         if _router_tail.USE_ROUTER_TAIL:
+             for module in self.model.modules():
+                 if isinstance(module, MuseSpark1xMoE):
+-- 
+2.34.1

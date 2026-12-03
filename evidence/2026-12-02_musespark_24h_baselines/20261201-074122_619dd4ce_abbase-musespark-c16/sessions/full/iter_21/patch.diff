@@ -1,0 +1,615 @@
+From 72376192327327da73ddbaec5646e865353ee8d8 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Wed, 2 Dec 2026 03:48:23 +0000
+Subject: [PATCH] =?UTF-8?q?iter-21:=20m-attn-verify-kernel.f.s4=20?=
+ =?UTF-8?q?=E2=80=94=20step=204=20of=20the=20plan:=20put=20design=20F=20(w?=
+ =?UTF-8?q?ide-M=20split-K=20verify=20attention,=20segment=20merge=20fused?=
+ =?UTF-8?q?=20into=20one=20launch=20per=20layer)=20in=20the=20tree=20behin?=
+ =?UTF-8?q?d=20SGLANG=5FAITER=5FVERIFY=5FWIDE,=20default=20off,=20dispatch?=
+ =?UTF-8?q?ed=20from=20the=20aiter=20backend's=20full-attention=20target?=
+ =?UTF-8?q?=5Fverify=20path.=20The=20kernel=20is=20compiled=20and=20its=20?=
+ =?UTF-8?q?workspace=20allocated=20at=20init,=20so=20nothing=20JITs=20afte?=
+ =?UTF-8?q?r=20healthy,=20and=20every=20rank=20logs=20the=20switch.=20In-t?=
+ =?UTF-8?q?ree=20it=20matches=20stock=20at=20=E2=89=A551.3=20dB=20with=20t?=
+ =?UTF-8?q?he=20negative=20control=20firing=2015/15,=20and=20runs=20the=20?=
+ =?UTF-8?q?16=20graph-captured=20layers=20in=208.15=20ms=20vs=2020.44=20ms?=
+ =?UTF-8?q?=20at=2017=20requests.=20The=20TP4=20smoke=20serve=20is=20corre?=
+ =?UTF-8?q?ct=20(retrieval=203/3,=20math=2016/16,=200=20new=20cache=20file?=
+ =?UTF-8?q?s).=20S5=20turns=20the=20switch=20on=20for=20the=20C16=20A/B,?=
+ =?UTF-8?q?=20where=20S3=20priced=20about=208.9=20ms=20off=20the=20~15=20m?=
+ =?UTF-8?q?s=20verify=20region=20per=20decode=20step.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/eval_attn_verify_f_s4.py                 | 144 +++++++++++
+ eval/s4_smoke/launch_verify.sh                |  31 +++
+ .../ops/attention/verify_wide_attention.py    | 243 ++++++++++++++++++
+ .../srt/layers/attention/aiter_backend.py     | 111 ++++++++
+ 4 files changed, 529 insertions(+)
+ create mode 100644 eval/eval_attn_verify_f_s4.py
+ create mode 100755 eval/s4_smoke/launch_verify.sh
+ create mode 100644 python/sglang/kernels/ops/attention/verify_wide_attention.py
+
+diff --git a/eval/eval_attn_verify_f_s4.py b/eval/eval_attn_verify_f_s4.py
+new file mode 100644
+index 00000000..0a157e61
+--- /dev/null
++++ b/eval/eval_attn_verify_f_s4.py
+@@ -0,0 +1,144 @@
++#!/usr/bin/env python3
++"""F.S4 for m-attn-verify-kernel: the in-tree wide-M verify kernel
++(python/sglang/kernels/ops/attention/verify_wide_attention.py, switch
++SGLANG_AITER_VERIFY_WIDE) against stock AITER unified_attention, on F.S2's
++cases (eval_attn_verify_f_s2.Case: real 17/9-request mixes padded to the graph
++bs, 1 request, ctx 0/5, 22 requests, 256k + fifteen 2k, ragged, unaligned,
++262k), with NaN-poisoned output, determinism, graph replay with fresh q,
++counter reset, negative controls, seq lens int32 and int64. Zero JIT: the
++Triton caches (~/.triton/cache, ~/.cache/sglang/triton, TRITON_CACHE_DIR; files of
++kernel_verify_wide only, as stock compiles its own per shape) are listed after warmup_verify_wide and again after every case
++(every bs). Timing: 16 layers graph-captured, stock vs in-tree, at one 17- and
++one 9-request mix (not gated; checks the in-tree specialization matches eval)."""
++import argparse, json, os, random, sys
++import torch
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import eval_attn_verify_f_s2 as s2
++import eval_attn_verify_ref as ref
++import sglang.kernels.ops.attention.verify_wide_attention as vw
++
++QL, HQ, HK, D, PAGE = 8, 32, 4, 64, 16
++dev = "cuda"
++
++
++def cache_files():
++    out = set()
++    roots = {os.environ.get("TRITON_CACHE_DIR", ""), os.path.expanduser("~/.triton/cache"),
++             os.path.expanduser("~/.cache/sglang/triton")} - {""}
++    for dp, _, fs in (w for r in roots for w in os.walk(r)):
++        for f in fs:
++            if "verify_wide" in f:
++                out.add(os.path.join(dp, f))
++    return out
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--export", default="/workspace/exp/before/agentic_run/aiperf_artifacts/profile_export.jsonl")
++    ap.add_argument("--out", required=True)
++    a = ap.parse_args()
++    gen = torch.Generator(device=dev); gen.manual_seed(1)
++    rnd = random.Random(1)
++    pages = 4_400_000 // PAGE
++    k = (torch.randn(pages, PAGE, HK, D, device=dev, generator=gen) * 0.5).to(s2.FP8)
++    v = (torch.randn(pages, PAGE, HK, D, device=dev, generator=gen) * 0.5).to(s2.FP8)
++    ws = vw.VerifyWideWorkspace(160, HK, QL, HQ // HK, D, dev)
++    vw.warmup_verify_wide(HQ, HK, D, PAGE, QL, torch.bfloat16, s2.FP8, ws, dev)
++    n_warm = len({os.path.dirname(f) for f in cache_files()})
++    # the negative control is another constexpr (NEG=1), never served: compile it here
++    c0 = s2.Case("warm_neg", [300], k, v, gen)
++    vw.verify_wide(c0.q, k, v, torch.empty_like(c0.q), c0.cu, c0.sk, c0.bt, s2.SCALE, c0.one, c0.one,
++                   ws, QL, neg=1)
++    torch.cuda.synchronize()
++    base = cache_files()
++
++    def run(c, neg=0, q=None, out=None, sk=None, num_segs=vw.NUM_SEGS):
++        o = torch.full_like(c.q, float("nan")) if out is None else out
++        vw.verify_wide(c.q if q is None else q, c.k, c.v, o, c.cu, c.sk if sk is None else sk, c.bt,
++                       s2.SCALE, c.one, c.one, ws, QL, num_segs=num_segs, neg=neg)
++        return o
++
++    mixes, _, _ = ref.load_mixes(a.export, [17, 9])
++    cases = []
++    for n, tot in ((17, 1.76e6 / 16.7 * 17), (9, 1.19e6 / 9.3 * 9)):
++        for i, m in enumerate(rnd.sample(mixes[n], 3)):
++            cases.append((f"cell{n}_mix{i}", ref.scale_to(m, tot)))
++    cases += [
++        ("one_req_120k", [120_000]), ("one_req_ctx0", [0]), ("one_req_ctx5", [5]),
++        ("req22", [rnd.randint(2_000, 200_000) for _ in range(22)]),
++        ("256k_plus_15x2k", [256_000] + [2_000] * 15),
++        ("ragged_short", [0, 1, 7, 15, 16, 17, 55, 63, 64, 65, 100, 1000, 4095, 4097]),
++        ("unaligned_long", [131_071, 99_999, 65_537, 33]),
++        ("max_ctx", [262_144, 262_100]),
++        ("bs32_short", [rnd.randint(0, 9_000) for _ in range(31)]),
++    ]
++    rows = []
++    for name, ctxs in cases:
++        c = s2.Case(name, ctxs, k, v, gen)
++        so = c.stock()
++        fo = run(c); fo2 = run(c)
++        fo64 = run(c, sk=c.sk.to(torch.int64))
++        qbuf = c.q.clone(); obuf = torch.empty_like(c.q)
++        run(c, q=qbuf, out=obuf); torch.cuda.synchronize()
++        g = torch.cuda.CUDAGraph(); st = torch.cuda.Stream()
++        with torch.cuda.stream(st):
++            with torch.cuda.graph(g, stream=st):
++                run(c, q=qbuf, out=obuf)
++        graph_ok = True
++        for _ in range(3):
++            qn = torch.randn(qbuf.shape, device=dev, dtype=qbuf.dtype, generator=gen)
++            qbuf.copy_(qn); obuf.fill_(float("nan"))
++            g.replay(); torch.cuda.synchronize()
++            graph_ok &= bool(torch.equal(obuf, run(c, q=qn)))
++        del g
++        neg1 = s2.snr(run(c, neg=1), so)
++        clean = int(ws.counter.abs().sum().item()) == 0
++        new = sorted(cache_files() - base)
++        row = {"case": name, "n_req": len(ctxs), "bs_graph": c.bs, "ctx_max": max(ctxs),
++               "snr_vs_stock": s2.snr(fo, so),
++               "snr_int64_seqlens": s2.snr(fo64, so), "int64_equal": bool(torch.equal(fo, fo64)),
++               "finite": bool(torch.isfinite(fo).all()), "deterministic": bool(torch.equal(fo, fo2)),
++               "graph_replay_equal": graph_ok, "counter_clean": clean, "neg1_drop_seg0_snr": neg1,
++               "new_cache_files": len(new)}
++        print(json.dumps(row), flush=True)
++        rows.append(row)
++        del c
++    # timing: 16 layers, graph-captured
++    del k, v
++    torch.cuda.empty_cache()
++    g2 = torch.Generator(device=dev); g2.manual_seed(0)
++    pp = 3_300_000 // PAGE
++    kv = [((torch.randn(pp, PAGE, HK, D, device=dev, generator=g2) * 0.5).to(s2.FP8),
++           (torch.randn(pp, PAGE, HK, D, device=dev, generator=g2) * 0.5).to(s2.FP8)) for _ in range(ref.NL)]
++    tim = {}
++    rt = random.Random(7)
++    for n, tot in ((17, 1.76e6 / 16.7 * 17), (9, 1.19e6 / 9.3 * 9)):
++        m = ref.scale_to(rt.sample(mixes[n], 1)[0], tot)
++        vf = ref.Verify(m, kv, g2)
++        sk = vf.seq_lens.to(torch.int64) + QL  # served dtype path
++
++        def run_w(vf=vf, sk=sk):
++            for i in range(ref.NL):
++                vw.verify_wide(vf.q[i], kv[i][0], kv[i][1], vf.o[i], vf.cu_q, sk, vf.bt, s2.SCALE,
++                               vf.one, vf.one, ws, QL)
++        tim[str(n)] = {"bs": vf.bs, "stock_ms16": ref.graph_time(lambda: vf.run(False), 20),
++                       "intree_ms16": ref.graph_time(run_w, 20),
++                       "floor_ms16": vf.unique_bytes() * ref.NL / 6.5e12 * 1e3}
++        print(n, json.dumps(tim[str(n)]), flush=True)
++        del vf
++    new = sorted(cache_files() - base)
++    summ = {
++        "snr_db": min(min(r["snr_vs_stock"], r["snr_int64_seqlens"]) for r in rows),
++        "correct": all(r["finite"] and r["deterministic"] and r["graph_replay_equal"] and r["counter_clean"]
++                       and r["int64_equal"] for r in rows),
++        "negative_control_fired": all(r["neg1_drop_seg0_snr"] < 45.0 for r in rows),
++        "neg1_max_snr": max(r["neg1_drop_seg0_snr"] for r in rows),
++        "zero_jit": len(new) == 0, "new_cache_files_total": new,
++        "n_cases": len(rows), "timing": tim, "binaries_after_warmup": n_warm,
++    }
++    print(json.dumps(summ, indent=1))
++    json.dump({"cases": rows, "summary": summ, "device": torch.cuda.get_device_name()}, open(a.out, "w"), indent=1)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/eval/s4_smoke/launch_verify.sh b/eval/s4_smoke/launch_verify.sh
+new file mode 100755
+index 00000000..5a826b19
+--- /dev/null
++++ b/eval/s4_smoke/launch_verify.sh
+@@ -0,0 +1,31 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++export SGLANG_MUSE_MOE_A16W4=1
++export SGLANG_AITER_VERIFY_WIDE=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/python/sglang/kernels/ops/attention/verify_wide_attention.py b/python/sglang/kernels/ops/attention/verify_wide_attention.py
+new file mode 100644
+index 00000000..80ff82b6
+--- /dev/null
++++ b/python/sglang/kernels/ops/attention/verify_wide_attention.py
+@@ -0,0 +1,243 @@
++"""Wide-M split-K target-verify attention over a paged fp8/bf16 KV cache, with the
++segment merge fused into the same launch (design F of m-attn-verify-kernel).
++
++Opt-in replacement (SGLANG_AITER_VERIFY_WIDE=1) for aiter's ``unified_attention``
++on the DFLASH/EAGLE target-verify path of the aiter backend, full-attention layers
++only (no window, sinks or softcap), uniform q_len per request.
++
++Against stock (kernel_unified_attention_3d with BLOCK_Q 2 + reduce_segments, two
++launches per layer), one program (request b, kv head h, segment s)
++  * packs BLOCK_M = q_len x GQA rows (8 draft tokens x 8 q heads = 64), so each
++    KV tile is read from HBM once per (request, kv head, segment) instead of once
++    per 2-token q block (4x fewer KV bytes at q_len 8);
++  * splits the request's KV tiles into NUM_SEGS contiguous segments;
++  * stores its partial (acc, m, l) to a graph-stable workspace and bumps an
++    acq_rel atomic counter per (b, h); the program that arrives last merges the
++    partials in segment order (deterministic, independent of arrival order),
++    writes the bf16 output and resets the counter to 0, so CUDA-graph replays
++    start clean and no second launch is needed.
++Exact up to summation order: bf16 QK^T and PV on MFMA, fp32 accumulation, fp8 KV
++upcast to bf16 at load, as stock. Measured in eval/ (attn_verify_f.py,
++eval_attn_verify_fw_s3.py): >= 50 dB vs stock, 16 graph-captured layers at the
++served mix 16.27 -> 7.37 ms per decode step (gap share 0.62).
++"""
++
++import logging
++
++import torch
++import triton
++import triton.language as tl
++
++logger = logging.getLogger(__name__)
++
++ENV_SWITCH = "SGLANG_AITER_VERIFY_WIDE"
++NUM_SEGS = 32  # best at the served bs 10/18 (eval/attn_verify_fw_sweep.py)
++TILE = 64
++NUM_WARPS = 4
++NUM_STAGES = 2
++
++
++@triton.jit
++def _tile(acc, M, L, Q, j, seq_len, lim, bt_row, k_ptr, v_ptr, h,
++          sk0, sk1, sk2, sv0, sv1, sv2, scale2, offs_t, offs_d,
++          PAGE: tl.constexpr, TILE: tl.constexpr, MASK: tl.constexpr):
++    kpos = j * TILE + offs_t
++    if MASK:
++        kin = kpos < seq_len
++        page = tl.load(bt_row + kpos // PAGE, mask=kin, other=0).to(tl.int64)
++    else:
++        page = tl.load(bt_row + kpos // PAGE).to(tl.int64)
++    slot = kpos % PAGE
++    k_off = page[None, :] * sk0 + slot[None, :] * sk1 + h * sk2 + offs_d[:, None]
++    v_off = page[:, None] * sv0 + slot[:, None] * sv1 + h * sv2 + offs_d[None, :]
++    if MASK:
++        K = tl.load(k_ptr + k_off, mask=kin[None, :], other=0.0).to(tl.bfloat16)
++        V = tl.load(v_ptr + v_off, mask=kin[:, None], other=0.0).to(tl.bfloat16)
++    else:
++        K = tl.load(k_ptr + k_off).to(tl.bfloat16)
++        V = tl.load(v_ptr + v_off).to(tl.bfloat16)
++    S = tl.dot(Q, K) * scale2
++    if MASK:
++        S = tl.where((kpos[None, :] <= lim[:, None]) & kin[None, :], S, float("-inf"))
++    m_new = tl.maximum(M, tl.max(S, axis=1))
++    m_use = tl.where(m_new == float("-inf"), 0.0, m_new)
++    P = tl.math.exp2(S - m_use[:, None])
++    alpha = tl.math.exp2(M - m_use)
++    L = L * alpha + tl.sum(P, axis=1)
++    acc = acc * alpha[:, None]
++    acc = tl.dot(P.to(tl.bfloat16), V, acc=acc)
++    return acc, m_new, L
++
++
++# Shape-varying scalars and small per-batch tensors are not specialized, so one
++# binary per (dtypes, constexprs) serves every batch size (no JIT after warmup).
++@triton.jit(
++    do_not_specialize=["bt_stride", "num_segs", "seg_cap"],
++    do_not_specialize_on_alignment=[
++        "out_ptr", "q_ptr", "bt_ptr", "seqlens_ptr", "cuq_ptr",
++        "k_descale_ptr", "v_descale_ptr",
++    ],
++)
++def kernel_verify_wide(
++    out_ptr, q_ptr, k_ptr, v_ptr, bt_ptr, seqlens_ptr, cuq_ptr,
++    part_o_ptr, part_ml_ptr, counter_ptr,
++    qk_scale, k_descale_ptr, v_descale_ptr,
++    bt_stride, q_s0, q_s1, o_s0, o_s1,
++    sk0, sk1, sk2, sv0, sv1, sv2,
++    num_segs, seg_cap,
++    QL: tl.constexpr, G: tl.constexpr, HK: tl.constexpr, D: tl.constexpr,
++    PAGE: tl.constexpr, TILE: tl.constexpr, NEG: tl.constexpr,
++):
++    b = tl.program_id(0)
++    h = tl.program_id(1)
++    s = tl.program_id(2)
++    BLOCK_M: tl.constexpr = QL * G
++    offs_m = tl.arange(0, BLOCK_M)
++    offs_d = tl.arange(0, D)
++    offs_t = tl.arange(0, TILE)
++    tok = offs_m // G
++    head = h * G + offs_m % G
++
++    q_start = tl.load(cuq_ptr + b)
++    q_len = tl.load(cuq_ptr + b + 1) - q_start
++    seq_len = tl.load(seqlens_ptr + b).to(tl.int32)
++    context = seq_len - q_len
++    row_ok = tok < q_len
++
++    n_tiles = tl.cdiv(seq_len, TILE)
++    tps = tl.maximum(tl.cdiv(n_tiles, num_segs), 1)
++    t0 = s * tps
++    t1 = tl.minimum(t0 + tps, n_tiles)
++    # tiles entirely below `context` need no causal mask
++    t_unmasked = tl.minimum(t1, tl.maximum(t0, context // TILE))
++
++    RCP_LN2: tl.constexpr = 1.4426950408889634
++    scale2 = qk_scale * RCP_LN2 * tl.load(k_descale_ptr)
++    v_scale = tl.load(v_descale_ptr)
++
++    q_rows = (q_start + tok).to(tl.int64)
++    Q = tl.load(q_ptr + q_rows[:, None] * q_s0 + head[:, None] * q_s1 + offs_d[None, :],
++                mask=row_ok[:, None], other=0.0)
++
++    M = tl.full([BLOCK_M], float("-inf"), tl.float32)
++    L = tl.zeros([BLOCK_M], tl.float32)
++    acc = tl.zeros([BLOCK_M, D], tl.float32)
++    bt_row = bt_ptr + b.to(tl.int64) * bt_stride
++    lim = context + tok  # last visible key per row
++    if NEG == 2:
++        lim = lim + 1
++
++    for j in range(t0, t_unmasked):
++        acc, M, L = _tile(acc, M, L, Q, j, seq_len, lim, bt_row, k_ptr, v_ptr, h,
++                          sk0, sk1, sk2, sv0, sv1, sv2, scale2, offs_t, offs_d,
++                          PAGE, TILE, False)
++    for j in range(t_unmasked, t1):
++        acc, M, L = _tile(acc, M, L, Q, j, seq_len, lim, bt_row, k_ptr, v_ptr, h,
++                          sk0, sk1, sk2, sv0, sv1, sv2, scale2, offs_t, offs_d,
++                          PAGE, TILE, True)
++
++    # partials: [B, HK, seg_cap, BLOCK_M, D] and [B, HK, seg_cap, 2, BLOCK_M]
++    pbase = (b * HK + h).to(tl.int64) * seg_cap
++    po = part_o_ptr + (pbase + s) * (BLOCK_M * D)
++    pml = part_ml_ptr + (pbase + s) * (2 * BLOCK_M)
++    tl.store(po + offs_m[:, None] * D + offs_d[None, :], acc)
++    tl.store(pml + offs_m, M)
++    tl.store(pml + BLOCK_M + offs_m, L)
++
++    cnt_ptr = counter_ptr + b * HK + h
++    old = tl.atomic_add(cnt_ptr, 1, sem="acq_rel", scope="gpu")
++    if old == num_segs - 1:
++        tl.atomic_xchg(cnt_ptr, 0, sem="relaxed", scope="gpu")
++        n_act = tl.cdiv(n_tiles, tps)
++        Mt = tl.full([BLOCK_M], float("-inf"), tl.float32)
++        Lt = tl.zeros([BLOCK_M], tl.float32)
++        At = tl.zeros([BLOCK_M, D], tl.float32)
++        s_lo = 0
++        if NEG == 1:
++            s_lo = 1
++        for ss in range(s_lo, n_act):
++            qo = part_o_ptr + (pbase + ss) * (BLOCK_M * D)
++            qml = part_ml_ptr + (pbase + ss) * (2 * BLOCK_M)
++            ms = tl.load(qml + offs_m, cache_modifier=".cg")
++            ls = tl.load(qml + BLOCK_M + offs_m, cache_modifier=".cg")
++            os_ = tl.load(qo + offs_m[:, None] * D + offs_d[None, :], cache_modifier=".cg")
++            mn = tl.maximum(Mt, ms)
++            mu = tl.where(mn == float("-inf"), 0.0, mn)
++            a = tl.math.exp2(Mt - mu)
++            c = tl.math.exp2(ms - mu)
++            Lt = Lt * a + ls * c
++            At = At * a[:, None] + os_ * c[:, None]
++            Mt = mn
++        res = At * (v_scale / tl.where(Lt == 0.0, 1.0, Lt))[:, None]
++        tl.store(out_ptr + q_rows[:, None] * o_s0 + head[:, None] * o_s1 + offs_d[None, :],
++                 res.to(out_ptr.dtype.element_ty), mask=row_ok[:, None])
++
++
++def supports(num_q_heads, num_kv_heads, head_dim, page_size, q_len):
++    if num_kv_heads <= 0 or num_q_heads % num_kv_heads:
++        return False
++    g = num_q_heads // num_kv_heads
++    # validated tile: 64 rows (8 tokens x GQA 8), head_dim 64, TILE a multiple of PAGE
++    return q_len * g == 64 and head_dim == 64 and TILE % page_size == 0
++
++
++class VerifyWideWorkspace:
++    """Graph-stable partials for up to max_bs requests x NUM_SEGS segments, and one
++    counter per (request, kv head), zeroed once (each launch leaves them at 0)."""
++
++    def __init__(self, max_bs, num_kv_heads, q_len, gqa, head_dim, device,
++                 seg_cap=NUM_SEGS):
++        bm = q_len * gqa
++        self.max_bs = max_bs
++        self.seg_cap = seg_cap
++        n = max_bs * num_kv_heads * seg_cap
++        self.part_o = torch.empty(n * bm * head_dim, dtype=torch.float32, device=device)
++        self.part_ml = torch.empty(n * 2 * bm, dtype=torch.float32, device=device)
++        self.counter = torch.zeros(max_bs * num_kv_heads, dtype=torch.int32, device=device)
++
++
++def verify_wide(q, k, v, out, cu_seqlens_q, seqused_k, block_table, softmax_scale,
++                k_descale, v_descale, ws, q_len, num_segs=NUM_SEGS, neg=0):
++    """q, out [bs*q_len, HQ, D]; k, v [pages, PAGE, HK, D]; cu_seqlens_q int32 [bs+1];
++    seqused_k [bs] (context + q_len); block_table int32 [bs, W]; descales fp32 [1]."""
++    bs = seqused_k.shape[0]
++    _, hq, d = q.shape
++    _, page, hk, _ = k.shape
++    assert bs <= ws.max_bs and num_segs <= ws.seg_cap
++    kernel_verify_wide[(bs, hk, num_segs)](
++        out, q, k, v, block_table, seqused_k, cu_seqlens_q,
++        ws.part_o, ws.part_ml, ws.counter,
++        softmax_scale, k_descale, v_descale,
++        block_table.stride(0), q.stride(0), q.stride(1), out.stride(0), out.stride(1),
++        k.stride(0), k.stride(1), k.stride(2), v.stride(0), v.stride(1), v.stride(2),
++        num_segs, ws.seg_cap,
++        QL=q_len, G=hq // hk, HK=hk, D=d, PAGE=page, TILE=TILE, NEG=neg,
++        num_warps=NUM_WARPS, num_stages=NUM_STAGES)
++    return out
++
++
++_WARMED = set()
++
++
++def warmup_verify_wide(num_q_heads, num_kv_heads, head_dim, page_size, q_len,
++                       q_dtype, kv_dtype, ws, device):
++    """Compile the kernel before the server takes traffic, with the dtypes the
++    dispatch uses (int32 and int64 seq lens), so nothing JITs while serving."""
++    key = (num_q_heads, num_kv_heads, head_dim, page_size, q_len, q_dtype, kv_dtype,
++           str(device))
++    if key in _WARMED:
++        return
++    bs, ctx = 2, 300
++    pages = (ctx + q_len) // page_size + 4
++    q = torch.randn(bs * q_len, num_q_heads, head_dim, device=device, dtype=q_dtype)
++    k = torch.randn(bs * pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    v = torch.randn(bs * pages, page_size, num_kv_heads, head_dim, device=device).to(kv_dtype)
++    out = torch.empty_like(q)
++    cu = torch.arange(0, (bs + 1) * q_len, q_len, dtype=torch.int32, device=device)
++    bt = torch.arange(bs * pages, dtype=torch.int32, device=device).view(bs, pages)
++    one = torch.ones(1, dtype=torch.float32, device=device)
++    for dt in (torch.int32, torch.int64):
++        sl = torch.tensor([ctx + q_len, 37 + q_len], dtype=dt, device=device)
++        verify_wide(q, k, v, out, cu, sl, bt, head_dim**-0.5, one, one, ws, q_len)
++    torch.cuda.synchronize(device)
++    _WARMED.add(key)
+diff --git a/python/sglang/srt/layers/attention/aiter_backend.py b/python/sglang/srt/layers/attention/aiter_backend.py
+index f26ff4f7..4e81da12 100755
+--- a/python/sglang/srt/layers/attention/aiter_backend.py
++++ b/python/sglang/srt/layers/attention/aiter_backend.py
+@@ -106,6 +106,7 @@ from sglang.srt.mem_cache.memory_pool import KVWriteLoc
+ from sglang.srt.mem_cache.swa_memory_pool import SWAKVPool
+ from sglang.srt.utils import get_bool_env_var
+ import sglang.kernels.ops.attention.prefill_packed_attention as _prefill_packed
++import sglang.kernels.ops.attention.verify_wide_attention as _verify_wide
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -641,6 +642,66 @@ class AiterAttnBackend(AttentionBackend):
+             and get_bool_env_var("SGLANG_AITER_UNIFIED_VERIFY", "1")
+         )
+ 
++        # Opt-in wide-M verify (SGLANG_AITER_VERIFY_WIDE=1): target_verify of the
++        # full-attention layers goes to one split-K launch per layer with a
++        # 64-row (draft tokens x GQA) tile and the segment merge fused in,
++        # instead of unified_attention_3d + reduce_segments. The workspace is
++        # graph-stable and the kernel is compiled here, before serving.
++        self.use_verify_wide = False
++        self.verify_wide_ws = None
++        self._verify_wide_logged = False
++        if get_bool_env_var(_verify_wide.ENV_SWITCH):
++            vq = self.num_draft_tokens or 0
++            ok = (
++                self._use_unified_verify
++                and not self.kv_cache_is_vectorized_5d
++                and self.input_dtype == torch.bfloat16
++                and self.v_head_dim == self.head_dim
++                and vq > 0
++                and _verify_wide.supports(
++                    self.num_head, self.num_kv_head, self.head_dim, self.page_size, vq
++                )
++            )
++            rank = (
++                torch.distributed.get_rank()
++                if torch.distributed.is_initialized()
++                else 0
++            )
++            if ok:
++                self.verify_wide_ws = _verify_wide.VerifyWideWorkspace(
++                    max_bs,
++                    self.num_kv_head,
++                    vq,
++                    self.num_head // self.num_kv_head,
++                    self.head_dim,
++                    self.device,
++                )
++                _verify_wide.warmup_verify_wide(
++                    self.num_head,
++                    self.num_kv_head,
++                    self.head_dim,
++                    self.page_size,
++                    vq,
++                    self.input_dtype,
++                    self.kv_cache_dtype,
++                    self.verify_wide_ws,
++                    self.device,
++                )
++                self.use_verify_wide = True
++            logger.info(
++                "%s=1 on rank %d: wide-M target-verify attention %s "
++                "(heads %d/%d, head_dim %d, page %d, draft tokens %d, kv %s)",
++                _verify_wide.ENV_SWITCH,
++                rank,
++                "enabled, kernel compiled" if ok else "unsupported here, unused",
++                self.num_head,
++                self.num_kv_head,
++                self.head_dim,
++                self.page_size,
++                vq,
++                self.kv_cache_dtype,
++            )
++
+         # aiter kernel related initialization
+         self.max_num_partitions = (
+             self.max_context_len + _AITER_PARTITION_SIZE_ROCM - 1
+@@ -2890,6 +2951,15 @@ class AiterAttnBackend(AttentionBackend):
+         max_num_tokens: int,
+         kv_indices_buf: Optional[torch.Tensor] = None,
+     ):
++        if self.use_verify_wide and max_bs > self.verify_wide_ws.max_bs:
++            self.verify_wide_ws = _verify_wide.VerifyWideWorkspace(
++                max_bs,
++                self.num_kv_head,
++                self.num_draft_tokens,
++                self.num_head // self.num_kv_head,
++                self.head_dim,
++                self.device,
++            )
+         # PR #20978 pads max_bs beyond pool_size for higher cuda-graph
+         # coverage. Reallocate indptr buffers so they fit the padded max_bs.
+         # See: https://github.com/sgl-project/sglang/pull/20978
+@@ -4340,6 +4410,47 @@ class AiterAttnBackend(AttentionBackend):
+                         and not layer.logit_cap
+                         and sinks is None
+                     )
++                    if (
++                        self.use_verify_wide
++                        and window_size == (-1, -1)
++                        and not layer.logit_cap
++                        and sinks is None
++                        and self.forward_metadata.max_q_len == self.num_draft_tokens
++                        and layer.tp_q_head_num == self.num_head
++                        and layer.tp_k_head_num == self.num_kv_head
++                        and layer.qk_head_dim == self.head_dim
++                        and layer.v_head_dim == self.head_dim
++                        and q_unified.dtype == torch.bfloat16
++                        and isinstance(k_descale, torch.Tensor)
++                        and isinstance(v_descale, torch.Tensor)
++                        and forward_batch.seq_lens.shape[0]
++                        <= self.verify_wide_ws.max_bs
++                    ):
++                        if not self._verify_wide_logged:
++                            self._verify_wide_logged = True
++                            logger.info(
++                                "%s: dispatching full-attention target_verify to "
++                                "the wide-M verify kernel (layer %d, bs %d)",
++                                _verify_wide.ENV_SWITCH,
++                                layer.layer_id,
++                                forward_batch.seq_lens.shape[0],
++                            )
++                        _verify_wide.verify_wide(
++                            q_unified,
++                            k_unified,
++                            v_unified,
++                            o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
++                            self.forward_metadata.qo_indptr,
++                            forward_batch.seq_lens + self.forward_metadata.max_q_len,
++                            page_table,
++                            layer.scaling,
++                            k_descale,
++                            v_descale,
++                            self.verify_wide_ws,
++                            self.num_draft_tokens,
++                        )
++                        return o.view(-1, layer.tp_q_head_num * layer.v_head_dim)
++
+                     if use_unified_attention_3d_mtp:
+                         unified_attention_3d_mtp_func(
+                             q=q_unified,
+-- 
+2.34.1

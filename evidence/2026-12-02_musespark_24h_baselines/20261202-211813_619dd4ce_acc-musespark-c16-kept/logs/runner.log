@@ -1,0 +1,24 @@
+[runner] 2026-12-02T21:18:49Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261202-211813_619dd4ce_acc-musespark-c16-kept_muse_spark__c16_tput on crsuse2-m2m-v3-036
+[runner] 2026-12-02T21:18:49Z fetch: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-02T21:18:51Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-02T21:18:51Z fetch: done
+[runner] 2026-12-02T21:18:51Z prepare: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-02T21:18:51Z other container on this node (not ours, not touched): qh_cv1 lmsysorg/sglang-rocm:muse-spark-open-mi355-1106
+[runner] 2026-12-02T21:18:51Z highest GPU VRAM% before start: 0
+[runner] 2026-12-02T21:18:51Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-02T21:19:29Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261202-211813_619dd4ce_acc-musespark-c16-kept/muse_spark__c16_tput/arbor (local commit 44898a639e333d35b6084d6d7cd6a017218850fe in Arbor's own records)
+[runner] 2026-12-02T21:19:46Z submodule utils/aiperf @ 754356e9a3 extracted
+[runner] 2026-12-02T21:19:46Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261202-211813_619dd4ce_acc-musespark-c16-kept/muse_spark__c16_tput/infx (layout lib)
+[runner] 2026-12-02T21:20:23Z kept: launch from kept_arbor_config.json (sha256 42be09d51796)
+corpus offline load ok: 393
+[runner] 2026-12-02T21:20:38Z prepare: done
+[runner] 2026-12-02T21:20:38Z after: start on crsuse2-m2m-v3-036 job=374644
+[serve_cmd] kept (workspace arbor/config.json) launch: sglang, 29 flag words, 30 env vars
+[runner] 2026-12-02T21:24:17Z after: healthy after 219 s
+[runner] 2026-12-02T22:29:49Z after: AgentX (concurrency 16) rc=0 after 3932 s
+[runner] AgentX status=ok total_throughput_per_gpu=14090.36606 e2e_norm_intvty_p90=23.12832 requests=2091/2267
+[runner] 2026-12-02T22:30:42Z after: GSM8K (1319) after 53 s: Accuracy: 0.948 
+[runner] 2026-12-02T22:30:52Z after: server stopped, GPUs free (0 s)
+[runner] 2026-12-02T22:30:52Z after: done
+[runner] 2026-12-02T22:30:52Z cell muse_spark__c16_tput: all phases done
+[runner] 2026-12-02T22:30:54Z container ab_20261202-211813_muse_spark_c16_tput removed

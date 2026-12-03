@@ -1,0 +1,11 @@
+{
+ "metric": "total_throughput",
+ "direction": "max",
+ "unit": "tok/s/GPU",
+ "secondary_metric": null,
+ "threshold_rel": 1.01,
+ "guards": [],
+ "source": "pack",
+ "asked": "",
+ "pack_metric": "total_throughput"
+}

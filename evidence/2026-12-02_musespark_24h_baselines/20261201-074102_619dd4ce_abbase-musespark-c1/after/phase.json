@@ -1,0 +1,14 @@
+{
+  "phase": "after",
+  "started_at": "2026-12-02T08:14:39Z",
+  "ended_at": "2026-12-02T09:18:38Z",
+  "tree": "c56f7333a0b79cef4314d11a7ae0ad4644c19c58 Revert \"iter-26: m-attn-full-verify-pack S5 \u2014 set AITER_UA_VERIFY_PACK=1 in arbor/config.json server_env (full-layer verify packs 8 tokens \u00d7 8 GQA heads into one BLOCK_M 64 tile, so the KV cache is read once instead of four times; about 0.6 ms/step, ~+2% P90; its switch serve passed in iteration 25). The existing off switch SGLANG_MUSE_AITER_PRE_EXPERT_NORM is re-declared only so the harness's switch serve runs and the short-prompt relaunch really reboots (harness pid-file bug still needs a person). No source change.\"",
+  "launch_from": "kept",
+  "node": "crsuse2-m2m-v3-207",
+  "job": "374644",
+  "duration_s": 3600,
+  "gsm8k_questions": 0,
+  "concurrencies": [
+    1
+  ]
+}

@@ -1,0 +1,42 @@
+[runner] 2026-12-01T07:42:26Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261201-074122_619dd4ce_abbase-musespark-c16_muse_spark__c16_tput on crsuse2-m2m-v3-036
+[runner] 2026-12-01T07:42:26Z fetch: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-01T07:42:39Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-01T07:42:39Z fetch: done
+[runner] 2026-12-01T07:42:39Z prepare: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-01T07:42:39Z highest GPU VRAM% before start: 0
+[runner] 2026-12-01T07:42:40Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-01T07:43:17Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074122_619dd4ce_abbase-musespark-c16/muse_spark__c16_tput/arbor (local commit d604b50e850b9de5ba36b322895093370b0bede8 in Arbor's own records)
+[runner] 2026-12-01T07:43:35Z submodule utils/aiperf @ 754356e9a3 extracted
+[runner] 2026-12-01T07:43:35Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074122_619dd4ce_abbase-musespark-c16/muse_spark__c16_tput/infx (layout lib)
+corpus offline load ok: 393
+[runner] 2026-12-01T07:44:46Z ruppell build: rc=0 (RUPPELL_BUILD=/root/ruppell-work/build)
+[runner] 2026-12-01T07:44:46Z campaign: Arbor under its launcher
+[runner] arbor check rc=0 ok=True refused=[] waits=[] lacks=[] warnings=0 runs_under=launcher
+[runner] 2026-12-01T07:44:48Z prepare: done
+[runner] 2026-12-01T07:44:48Z before: start on crsuse2-m2m-v3-036 job=374644
+[serve_cmd] pristine (no workspace config) launch: sglang, 29 flag words, 27 env vars
+[runner] 2026-12-01T08:11:24Z before: healthy after 1595 s
+[runner] 2026-12-01T09:18:02Z before: AgentX (concurrency 16) rc=0 after 3998 s
+[runner] AgentX status=ok total_throughput_per_gpu=11590.25093 e2e_norm_intvty_p90=17.49021 requests=1696/1872
+[runner] 2026-12-01T09:18:02Z before: GSM8K skipped (request skip_gsm8k)
+[runner] 2026-12-01T09:18:12Z before: server stopped, GPUs free (0 s)
+[runner] 2026-12-01T09:18:12Z before: done
+[runner] 2026-12-01T09:18:12Z campaign: start on crsuse2-m2m-v3-036 job=374644
+[runner] 2026-12-01T09:18:12Z campaign: Arbor under its launcher
+[runner] 2026-12-01T09:18:13Z campaign: analysis extras NOT installed (pip failed; Arbor's agent may install them): [notice] To update, run: pip install --upgrade pip ERROR: No matching distribution found for duckdb>=2.0 
+[runner] arbor check rc=0 ok=True refused=[] waits=[] lacks=[] warnings=0 runs_under=launcher
+[runner] 2026-12-02T07:47:41Z campaign: arbor run rc=0
+[runner] 2026-12-02T07:47:41Z campaign exit: { "schema": "arbor.exit/1", "reason": "deadline", "code": 0, "outcome": "finished", "resumable": false, "iteration": 24, "keeps": 6, "map": {  "open": 16,  "pending": 0,  "closed": 17,  "exhausted": false,  "round": 1,  "phase": "active" }, "deadline": "2026-12-02T09:18:16Z", "ts": "2026-12-02T07:47
+[runner] 2026-12-02T07:47:41Z campaign: [arbor] Root baseline: total_throughput=11596.008 over 1 replay(s): the bar for iteration 1
+[runner] 2026-12-02T07:48:42Z campaign: container restarted (Arbor's processes ended), GPUs free
+[runner] 2026-12-02T07:48:42Z campaign: done
+[runner] 2026-12-02T07:48:42Z after: start on crsuse2-m2m-v3-036 job=374644
+[serve_cmd] kept (workspace arbor/config.json) launch: sglang, 29 flag words, 30 env vars
+[runner] 2026-12-02T07:50:31Z after: healthy after 108 s
+[runner] 2026-12-02T08:55:18Z after: AgentX (concurrency 16) rc=0 after 3887 s
+[runner] AgentX status=ok total_throughput_per_gpu=14003.44988 e2e_norm_intvty_p90=22.56147 requests=2085/2261
+[runner] 2026-12-02T08:55:18Z after: GSM8K skipped (request skip_gsm8k)
+[runner] 2026-12-02T08:55:28Z after: server stopped, GPUs free (0 s)
+[runner] 2026-12-02T08:55:28Z after: done
+[runner] 2026-12-02T08:55:28Z cell muse_spark__c16_tput: all phases done
+[runner] 2026-12-02T08:55:40Z container ab_20261201-074122_muse_spark_c16_tput removed

@@ -1,0 +1,11 @@
+{
+ "metric": "e2e_norm_intvty_p90",
+ "direction": "max",
+ "unit": "tok/s/user",
+ "secondary_metric": null,
+ "threshold_rel": 1.01,
+ "guards": [],
+ "source": "opt_objective",
+ "asked": "P90 interactivity",
+ "pack_metric": "total_throughput"
+}

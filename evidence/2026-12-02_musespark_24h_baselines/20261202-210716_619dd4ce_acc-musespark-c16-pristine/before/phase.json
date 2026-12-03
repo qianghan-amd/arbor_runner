@@ -1,0 +1,14 @@
+{
+  "phase": "before",
+  "started_at": "2026-12-02T21:09:54Z",
+  "ended_at": "2026-12-02T22:21:07Z",
+  "tree": "c722c0a160981f21c81cffaab7bbcc117089a2a6 Merge pull request #276 from radixark/amd-support",
+  "launch_from": "pristine",
+  "node": "crsuse2-m2m-v3-207",
+  "job": "374644",
+  "duration_s": 3600,
+  "gsm8k_questions": 1319,
+  "concurrencies": [
+    16
+  ]
+}

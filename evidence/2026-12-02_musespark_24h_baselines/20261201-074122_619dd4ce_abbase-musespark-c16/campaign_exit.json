@@ -1,0 +1,31 @@
+{
+ "schema": "arbor.exit/1",
+ "reason": "deadline",
+ "code": 0,
+ "outcome": "finished",
+ "resumable": false,
+ "iteration": 24,
+ "keeps": 6,
+ "map": {
+  "open": 16,
+  "pending": 0,
+  "closed": 17,
+  "exhausted": false,
+  "round": 1,
+  "phase": "active"
+ },
+ "deadline": "2026-12-02T09:18:16Z",
+ "ts": "2026-12-02T07:47:40Z",
+ "detail": "worker_report.json for the master",
+ "revisit": [
+  {
+   "iteration": 24,
+   "change": "m-kv-swa-cold-lru \u2014 ported campaign 3's SWA cold rebuild to the LRU end, on by default (opt-out SGLANG_MUSE_SWA_COLD_REBUILD_DISABLE), so a long prefill's out-of-window SWA is evicted before idle conv",
+   "why": "inconclusive"
+  }
+ ],
+ "arbor": {
+  "version": "0.11.0.dev0",
+  "commit": "d604b50e850b9de5ba36b322895093370b0bede8"
+ }
+}

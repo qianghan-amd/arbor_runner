@@ -1,0 +1,36 @@
+{
+ "schema": "arbor.exit/1",
+ "reason": "deadline",
+ "code": 0,
+ "outcome": "finished",
+ "resumable": false,
+ "iteration": 26,
+ "keeps": 5,
+ "map": {
+  "open": 18,
+  "pending": 0,
+  "closed": 23,
+  "exhausted": false,
+  "round": 1,
+  "phase": "active"
+ },
+ "deadline": "2026-12-02T09:14:44Z",
+ "ts": "2026-12-02T08:13:36Z",
+ "detail": "worker_report.json for the master",
+ "revisit": [
+  {
+   "iteration": 7,
+   "change": "m-moe-decode.a.s5 \u2014 A/B of design A: turn on SGLANG_MUSE_ROUTER_TAIL=1 in arbor/config.json server_env so the fused router tail serves decode (offline about 0.75 ms off a ~23.3 ms decode step).",
+   "why": "inconclusive"
+  },
+  {
+   "iteration": 11,
+   "change": "m-moe-decode.c.s5 \u2014 A/B of design C: set SGLANG_MUSE_FLYDSL_SMALLM=1 in arbor/config.json server_env so the small-M MXFP4 FlyDSL expert tiles (gate_up BN16 at 4<M<=16, plus down K_UNROLL 8 at 8<M<=16)",
+   "why": "inconclusive"
+  }
+ ],
+ "arbor": {
+  "version": "0.11.0.dev0",
+  "commit": "08359c1b77f97089a08f79f8624bcb99c2563f8a"
+ }
+}

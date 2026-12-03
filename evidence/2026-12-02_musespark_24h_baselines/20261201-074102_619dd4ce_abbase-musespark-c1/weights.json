@@ -1,0 +1,17 @@
+{
+  "weights_source": "user_path",
+  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",
+  "indexed_shards": 65,
+  "files": {
+    "model.safetensors.index.json": {
+      "sha256": "5d763479890adca64ceb1a1aa0fc8fc71d38853f8cd0062f8ef6b8ad3013e1a9",
+      "matches_pinned": true
+    },
+    "config.json": {
+      "sha256": "409933b99ebf25d3be05e7beb14712bce315f599e370752fa61995c50b26fcd2",
+      "matches_pinned": true
+    }
+  },
+  "model_id": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+  "model_rev": "c7bc74fd64371315a091bc15f9723882eead0dc1"
+}

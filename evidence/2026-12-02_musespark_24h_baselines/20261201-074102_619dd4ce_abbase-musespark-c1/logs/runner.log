@@ -1,0 +1,57 @@
+[runner] 2026-12-01T07:42:26Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261201-074102_619dd4ce_abbase-musespark-c1_muse_spark__c1_p90 on crsuse2-m2m-v3-207
+[runner] 2026-12-01T07:42:26Z fetch: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-01T07:42:38Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-01T07:42:38Z fetch: done
+[runner] 2026-12-01T07:42:38Z prepare: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-01T07:42:39Z highest GPU VRAM% before start: 0
+[runner] 2026-12-01T07:42:39Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-01T07:43:16Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074102_619dd4ce_abbase-musespark-c1/muse_spark__c1_p90/arbor (local commit d604b50e850b9de5ba36b322895093370b0bede8 in Arbor's own records)
+[runner] 2026-12-01T07:43:33Z submodule utils/aiperf @ 754356e9a3 extracted
+[runner] 2026-12-01T07:43:33Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074102_619dd4ce_abbase-musespark-c1/muse_spark__c1_p90/infx (layout lib)
+[runner] 2026-12-01T07:44:27Z container ab_20261201-074102_muse_spark_c1_p90 removed
+[runner] 2026-12-01T07:46:46Z restart (job 374644, restart count ?): attempt 1 (on crsuse2-m2m-v3-207, stopped in prepare) moved to attempts/1/; starting over on crsuse2-m2m-v3-207
+[runner] 2026-12-01T07:46:46Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261201-074102_619dd4ce_abbase-musespark-c1_muse_spark__c1_p90 on crsuse2-m2m-v3-207
+[runner] 2026-12-01T07:46:46Z fetch: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-01T07:46:47Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-01T07:46:47Z fetch: done
+[runner] 2026-12-01T07:46:47Z prepare: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-01T07:46:47Z highest GPU VRAM% before start: 0
+[runner] 2026-12-01T07:46:47Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-01T07:47:22Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074102_619dd4ce_abbase-musespark-c1/muse_spark__c1_p90/arbor (local commit 08359c1b77f97089a08f79f8624bcb99c2563f8a in Arbor's own records)
+[runner] 2026-12-01T07:47:22Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261201-074102_619dd4ce_abbase-musespark-c1/muse_spark__c1_p90/infx (layout lib)
+corpus offline load ok: 393
+[runner] 2026-12-01T07:48:00Z ruppell build: rc=0 (RUPPELL_BUILD=/root/ruppell-work/build)
+[runner] 2026-12-01T07:48:00Z campaign: Arbor under its launcher
+[runner] arbor check rc=0 ok=True refused=[] waits=[] lacks=[] warnings=2 runs_under=launcher
+[runner] arbor check warning: editable packages: aiter (/sgl-workspace/aiter/aiter) is a directory inside the git repository /sgl-workspace/aiter: a commit and a revert there take the whole repository, while uncommitted files are put back and built libraries are listed for /sgl-workspace/aiter/aiter alone, and with no `sources` named the never-built check does not count a change to what its libraries are built from. Name the repository's root as the package's path, with `sources` for the files its libraries are built from
+[runner] arbor check warning: editable packages: aiter holds 250 built libraries and 1 source files of the kind they are built from (/sgl-workspace/aiter/aiter): their sources are somewhere Arbor does not track, so a change there is neither kept nor taken back. If they are in another directory of the install, add it to editable_packages with `built_into: "aiter"`
+[runner] 2026-12-01T07:48:02Z prepare: done
+[runner] 2026-12-01T07:48:02Z before: start on crsuse2-m2m-v3-207 job=374644
+[serve_cmd] pristine (no workspace config) launch: sglang, 29 flag words, 27 env vars
+[runner] 2026-12-01T08:11:35Z before: healthy after 1412 s
+[runner] 2026-12-01T09:14:08Z before: AgentX (concurrency 1) rc=0 after 3753 s
+[runner] AgentX status=ok total_throughput_per_gpu=2631.14378 e2e_norm_intvty_p90=65.45788 requests=412/423
+[runner] 2026-12-01T09:14:08Z before: GSM8K skipped (request skip_gsm8k)
+[runner] 2026-12-01T09:14:18Z before: server stopped, GPUs free (0 s)
+[runner] 2026-12-01T09:14:18Z before: done
+[runner] 2026-12-01T09:14:18Z campaign: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-01T09:14:18Z campaign: Arbor under its launcher
+[runner] 2026-12-01T09:14:19Z campaign: analysis extras NOT installed (pip failed; Arbor's agent may install them): [notice] To update, run: pip install --upgrade pip ERROR: No matching distribution found for duckdb>=2.0 
+[runner] arbor check rc=0 ok=True refused=[] waits=[] lacks=[] warnings=2 runs_under=launcher
+[runner] arbor check warning: editable packages: aiter (/sgl-workspace/aiter/aiter) is a directory inside the git repository /sgl-workspace/aiter: a commit and a revert there take the whole repository, while uncommitted files are put back and built libraries are listed for /sgl-workspace/aiter/aiter alone, and with no `sources` named the never-built check does not count a change to what its libraries are built from. Name the repository's root as the package's path, with `sources` for the files its libraries are built from
+[runner] arbor check warning: editable packages: aiter holds 252 built libraries and 1 source files of the kind they are built from (/sgl-workspace/aiter/aiter): their sources are somewhere Arbor does not track, so a change there is neither kept nor taken back. If they are in another directory of the install, add it to editable_packages with `built_into: "aiter"`
+[runner] 2026-12-02T08:13:37Z campaign: arbor run rc=0
+[runner] 2026-12-02T08:13:37Z campaign exit: { "schema": "arbor.exit/1", "reason": "deadline", "code": 0, "outcome": "finished", "resumable": false, "iteration": 26, "keeps": 5, "map": {  "open": 18,  "pending": 0,  "closed": 23,  "exhausted": false,  "round": 1,  "phase": "active" }, "deadline": "2026-12-02T09:14:44Z", "ts": "2026-12-02T08:13
+[runner] 2026-12-02T08:13:37Z campaign: [arbor] Root baseline: e2e_norm_intvty_p90=61.637 over 1 replay(s): the bar for iteration 1
+[runner] 2026-12-02T08:14:39Z campaign: container restarted (Arbor's processes ended), GPUs free
+[runner] 2026-12-02T08:14:39Z campaign: done
+[runner] 2026-12-02T08:14:39Z after: start on crsuse2-m2m-v3-207 job=374644
+[serve_cmd] kept (workspace arbor/config.json) launch: sglang, 29 flag words, 28 env vars
+[runner] 2026-12-02T08:16:42Z after: healthy after 123 s
+[runner] 2026-12-02T09:18:27Z after: AgentX (concurrency 1) rc=0 after 3705 s
+[runner] AgentX status=ok total_throughput_per_gpu=2931.6687 e2e_norm_intvty_p90=68.36103 requests=442/453
+[runner] 2026-12-02T09:18:27Z after: GSM8K skipped (request skip_gsm8k)
+[runner] 2026-12-02T09:18:38Z after: server stopped, GPUs free (0 s)
+[runner] 2026-12-02T09:18:38Z after: done
+[runner] 2026-12-02T09:18:38Z cell muse_spark__c1_p90: all phases done
+[runner] 2026-12-02T09:18:53Z container ab_20261201-074102_muse_spark_c1_p90 removed

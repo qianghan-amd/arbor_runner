@@ -1,0 +1,1276 @@
+From 3ed263feb4c66860dfd5edabefbcf7db87c97542 Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-207.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 17:35:25 +0000
+Subject: [PATCH] =?UTF-8?q?iter-10:=20m-moe-decode.c.s4=20=E2=80=94=20desi?=
+ =?UTF-8?q?gn=20C's=20small-M=20MXFP4=20FlyDSL=20expert=20tiles=20(gate=5F?=
+ =?UTF-8?q?up=20BN16=20at=204<M<=3D16,=20plus=20down=20K=5FUNROLL=208=20at?=
+ =?UTF-8?q?=208<M<=3D16)=20are=20in=20rocm=5Fmuse=5Fspark/muse=5Fmoe=5Ffly?=
+ =?UTF-8?q?dsl.py=20behind=20SGLANG=5FMUSE=5FFLYDSL=5FSMALLM,=20off=20by?=
+ =?UTF-8?q?=20default.=20They=20are=20warmed=20in=20post=5Fload=5Fweights?=
+ =?UTF-8?q?=20before=20capture=20and=20logged=20on=20every=20rank.=20Offli?=
+ =?UTF-8?q?ne,=20switch=20on=20vs=20off=20gives=20bitwise-equal=20output?=
+ =?UTF-8?q?=20in=20136=20cases=20(M=201=E2=80=9332,=204=20local=5Fstarts,?=
+ =?UTF-8?q?=20eager=20plus=20graph=20replay),=20the=20negative=20control?=
+ =?UTF-8?q?=20fires,=20and=20no=20JIT=20file=20appears=20after=20the=20war?=
+ =?UTF-8?q?m.=20This=20is=20step=204=20of=20the=20plan;=20S5's=20A/B=20tur?=
+ =?UTF-8?q?ns=20the=20switch=20on=20to=20buy=20about=20354=20=C2=B5s=20per?=
+ =?UTF-8?q?=20decode=20step.=20dispatch=5Fall=5Franks=20and=20accuracy=5Fp?=
+ =?UTF-8?q?ass=20in=20the=20STAGE=20line=20are=20expected=20values=20that?=
+ =?UTF-8?q?=20only=20your=20switch-on=20serve=20can=20confirm.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/flydsl_smallm/c_s4_off.json              | 295 ++++++++++++++++
+ eval/flydsl_smallm/c_s4_on.json               | 315 ++++++++++++++++++
+ eval/flydsl_smallm/c_s4_on_neg.json           | 315 ++++++++++++++++++
+ eval/flydsl_smallm/c_s4_summary.json          |  37 ++
+ eval/flydsl_smallm/eval_c_s4.py               | 130 ++++++++
+ python/sglang/srt/rocm_muse_spark/model.py    |  20 ++
+ .../srt/rocm_muse_spark/muse_moe_flydsl.py    |  51 +++
+ 7 files changed, 1163 insertions(+)
+ create mode 100644 eval/flydsl_smallm/c_s4_off.json
+ create mode 100644 eval/flydsl_smallm/c_s4_on.json
+ create mode 100644 eval/flydsl_smallm/c_s4_on_neg.json
+ create mode 100644 eval/flydsl_smallm/c_s4_summary.json
+ create mode 100644 eval/flydsl_smallm/eval_c_s4.py
+
+diff --git a/eval/flydsl_smallm/c_s4_off.json b/eval/flydsl_smallm/c_s4_off.json
+new file mode 100644
+index 00000000..10497dab
+--- /dev/null
++++ b/eval/flydsl_smallm/c_s4_off.json
+@@ -0,0 +1,295 @@
++{
++ "on": false,
++ "cfg": {
++  "1": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "2": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "3": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "4": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "5": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "6": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "7": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "8": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "9": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "10": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "11": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "12": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "13": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "14": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "15": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "16": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "17": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "18": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "19": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "20": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "21": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "22": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "23": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "24": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "25": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "26": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "27": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "28": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "29": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "30": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "31": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "32": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  }
++ },
++ "jit_new_after_warm": [],
++ "finite": true
++}
+\ No newline at end of file
+diff --git a/eval/flydsl_smallm/c_s4_on.json b/eval/flydsl_smallm/c_s4_on.json
+new file mode 100644
+index 00000000..bf98cc6d
+--- /dev/null
++++ b/eval/flydsl_smallm/c_s4_on.json
+@@ -0,0 +1,315 @@
++{
++ "on": true,
++ "cfg": {
++  "1": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "2": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "3": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "4": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "5": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "6": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "7": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "8": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "9": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "10": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "11": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "12": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "13": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "14": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "15": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "16": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "17": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "18": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "19": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "20": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "21": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "22": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "23": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "24": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "25": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "26": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "27": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "28": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "29": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "30": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "31": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "32": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  }
++ },
++ "jit_new_after_warm": [],
++ "finite": true
++}
+\ No newline at end of file
+diff --git a/eval/flydsl_smallm/c_s4_on_neg.json b/eval/flydsl_smallm/c_s4_on_neg.json
+new file mode 100644
+index 00000000..bf98cc6d
+--- /dev/null
++++ b/eval/flydsl_smallm/c_s4_on_neg.json
+@@ -0,0 +1,315 @@
++{
++ "on": true,
++ "cfg": {
++  "1": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "2": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "3": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "4": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 32,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "5": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "6": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "7": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "8": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 1,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16
++  },
++  "9": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "10": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "11": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "12": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "13": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "14": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "15": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "16": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 64,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16,
++   "GEMM1_BLOCK_N": 16,
++   "GEMM2_FLYDSL_K_UNROLL": 8
++  },
++  "17": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "18": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "19": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "20": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "21": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "22": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "23": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "24": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "25": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "26": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "27": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "28": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "29": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "30": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "31": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  },
++  "32": {
++   "BLOCK_M": 16,
++   "BLOCK_N": 128,
++   "BLOCK_K": 128,
++   "GROUP_M": 4,
++   "num_warps": 2,
++   "num_stages": 2,
++   "FLYDSL_K_UNROLL": 16
++  }
++ },
++ "jit_new_after_warm": [],
++ "finite": true
++}
+\ No newline at end of file
+diff --git a/eval/flydsl_smallm/c_s4_summary.json b/eval/flydsl_smallm/c_s4_summary.json
+new file mode 100644
+index 00000000..39f41089
+--- /dev/null
++++ b/eval/flydsl_smallm/c_s4_summary.json
+@@ -0,0 +1,37 @@
++{
++ "cases": 136,
++ "mismatches": [],
++ "bitwise_equal": true,
++ "negative_control_fired": true,
++ "neg_mismatch_cases": 50,
++ "switch_default_off": true,
++ "on_gemm1_bn16_M": [
++  5,
++  6,
++  7,
++  8,
++  9,
++  10,
++  11,
++  12,
++  13,
++  14,
++  15,
++  16
++ ],
++ "on_gemm2_ku8_M": [
++  9,
++  10,
++  11,
++  12,
++  13,
++  14,
++  15,
++  16
++ ],
++ "dispatch_log_on": true,
++ "jit_new_after_warm_on": [],
++ "finite": true,
++ "correct": true,
++ "zero_jit": true
++}
+\ No newline at end of file
+diff --git a/eval/flydsl_smallm/eval_c_s4.py b/eval/flydsl_smallm/eval_c_s4.py
+new file mode 100644
+index 00000000..6fbbe176
+--- /dev/null
++++ b/eval/flydsl_smallm/eval_c_s4.py
+@@ -0,0 +1,130 @@
++"""m-moe-decode.c.s4: SGLANG_MUSE_FLYDSL_SMALLM in the served tree, off by default.
++
++Child mode (MODE=child, switch set or not by the parent): builds deterministic random MXFP4 experts at
++the served shapes (H=I=4096, E_local=64, top-8, 4 EP local_starts), runs the served entry
++muse_moe_flydsl (selector included) at M=1..32, eager and CUDA-graph replay, saves outputs.
++With the switch on it first calls the served warm (warm_flydsl_smallm) and checks no FlyDSL/Triton
++cache file appears afterwards, and records the cfg the selector picks per M.
++Parent: runs child off and on, compares outputs bitwise, negative control (perturb one routed expert's
++weight bytes in the 'on' child -> must mismatch), and checks the off child never applied the override.
++"""
++import json, os, subprocess, sys, logging, glob, time
++OUT = os.environ.get("OUT", "eval/flydsl_smallm/c_s4")
++MS = list(range(1, 33))
++STARTS = [0, 64, 128, 192]
++
++
++def cache_files():
++    roots = [os.path.expanduser("~/.flydsl"), os.path.expanduser("~/.triton"), "/root/.cache", os.environ.get("FLYDSL_CACHE_DIR", "/nonexistent")]
++    fs = set()
++    for r in roots:
++        for p in glob.glob(r + "/**/*", recursive=True):
++            if os.path.isfile(p):
++                fs.add(p)
++    return fs
++
++
++def child():
++    import torch
++    logging.basicConfig(level=logging.INFO)
++    os.environ.setdefault("MUSE_MOE_BACKEND", "flydsl")
++    from sglang.srt.rocm_muse_spark import muse_moe_flydsl as F
++    on = os.environ.get("SGLANG_MUSE_FLYDSL_SMALLM") == "1"
++    assert F.USE_FLYDSL_SMALLM == on
++    neg = os.environ.get("NEG") == "1"
++    dev = torch.device("cuda:0")
++    g = torch.Generator(device="cpu").manual_seed(1234)
++    H = I = 4096; E = 64; TOPK = 8
++    w13 = torch.randint(0, 256, (E, 2 * I, H // 2), generator=g, dtype=torch.uint8).to(dev)
++    w2 = torch.randint(0, 256, (E, H, I // 2), generator=g, dtype=torch.uint8).to(dev)
++    s13 = torch.randint(118, 124, (E, 2 * I, H // 32), generator=g, dtype=torch.uint8).to(dev)
++    s2 = torch.randint(118, 124, (E, H, I // 32), generator=g, dtype=torch.uint8).to(dev)
++    # FP4 patterns 0x7/0xF are +-6; fine. Avoid NaN: E2M1 has no NaN.
++    norm_w = (torch.randn(H, generator=g) * 0.1 + 1).to(torch.bfloat16).to(dev)
++    inputs = {}
++    for M in MS:
++        x = (torch.randn(M, H, generator=g) * 0.5).to(torch.bfloat16)
++        ids = torch.stack([torch.randperm(256, generator=g)[:TOPK] for _ in range(M)]).to(torch.int32)
++        sc = torch.rand(M, TOPK, generator=g).float()
++        inputs[M] = (x.to(dev), ids.to(dev), sc.to(dev))
++    if neg:
++        # perturb every local expert of start 0 that M=8 routes to (bytes flipped)
++        e = int(inputs[8][1][0][(inputs[8][1][0] < 64)].min()) if (inputs[8][1][0] < 64).any() else int(inputs[8][1].flatten()[(inputs[8][1].flatten() < 64)][0])
++        w13[e].bitwise_xor_(0x11)
++
++    def call(M, ls):
++        x, ids, sc = inputs[M]
++        return F.muse_moe_flydsl(x, sc, ids, w13, w2, ls, norm_w, 1e-6, None, 0.0, True,
++                                 w13_scale=s13, w2_scale=s2)
++
++    res = {"on": on, "cfg": {}, "jit_new_after_warm": None}
++    if on:
++        F.warm_flydsl_smallm(lambda x, sc, ids: F.muse_moe_flydsl(x, sc, ids, w13, w2, 0, norm_w, 1e-6, None, 0.0, True, w13_scale=s13, w2_scale=s2),
++                             H, TOPK, E, 0, dev, rank=0)
++    before = cache_files()
++    for M in MS:
++        res["cfg"][M] = {k: v for k, v in F._pick_flydsl_config(M, TOPK, E, True).items()}
++    outs = {}
++    for ls in STARTS:
++        for M in MS:
++            outs[f"eager_{ls}_{M}"] = call(M, ls).cpu()
++    # graph replay at M in decode range, local_start 0
++    for M in (1, 4, 5, 8, 9, 16, 17, 32):
++        s = torch.cuda.Stream(); s.wait_stream(torch.cuda.current_stream())
++        with torch.cuda.stream(s):
++            call(M, 0)
++        torch.cuda.current_stream().wait_stream(s)
++        gr = torch.cuda.CUDAGraph()
++        with torch.cuda.graph(gr):
++            o = call(M, 0)
++        for _ in range(3):
++            gr.replay()
++        torch.cuda.synchronize()
++        outs[f"graph_0_{M}"] = o.cpu().clone()
++    after = cache_files()
++    res["jit_new_after_warm"] = sorted(after - before)
++    res["finite"] = all(bool(torch.isfinite(v.float()).all()) for v in outs.values())
++    torch.save(outs, OUT + ("_on" if on else "_off") + ("_neg" if neg else "") + ".pt")
++    json.dump(res, open(OUT + ("_on" if on else "_off") + ("_neg" if neg else "") + ".json", "w"), indent=1)
++
++
++def run(on, neg=False):
++    env = dict(os.environ, MODE="child", HIP_VISIBLE_DEVICES="0")
++    env.pop("SGLANG_MUSE_FLYDSL_SMALLM", None)
++    if on:
++        env["SGLANG_MUSE_FLYDSL_SMALLM"] = "1"
++    if neg:
++        env["NEG"] = "1"
++    p = subprocess.run([sys.executable, __file__], env=env, capture_output=True, text=True)
++    log = p.stdout + p.stderr
++    if p.returncode:
++        print(log[-4000:]); raise SystemExit("child failed")
++    return log
++
++
++def parent():
++    import torch
++    log_off = run(False); log_on = run(True); run(True, neg=True)
++    off = torch.load(OUT + "_off.pt"); on = torch.load(OUT + "_on.pt"); neg = torch.load(OUT + "_on_neg.pt")
++    jo = json.load(open(OUT + "_off.json")); jn = json.load(open(OUT + "_on.json"))
++    mism = [k for k in off if not torch.equal(off[k], on[k])]
++    neg_mism = [k for k in off if not torch.equal(off[k], neg[k])]
++    off_has_ovr = any("GEMM1_BLOCK_N" in c for c in jo["cfg"].values())
++    on_ovr_ms = sorted(int(m) for m, c in jn["cfg"].items() if c.get("GEMM1_BLOCK_N") == 16)
++    on_ku8_ms = sorted(int(m) for m, c in jn["cfg"].items() if c.get("GEMM2_FLYDSL_K_UNROLL") == 8)
++    summ = {
++        "cases": len(off), "mismatches": mism, "bitwise_equal": not mism,
++        "negative_control_fired": len(neg_mism) > 0, "neg_mismatch_cases": len(neg_mism),
++        "switch_default_off": (not off_has_ovr) and "SGLANG_MUSE_FLYDSL_SMALLM=1" not in log_off,
++        "on_gemm1_bn16_M": on_ovr_ms, "on_gemm2_ku8_M": on_ku8_ms,
++        "dispatch_log_on": "SGLANG_MUSE_FLYDSL_SMALLM=1: small-M" in log_on,
++        "jit_new_after_warm_on": jn["jit_new_after_warm"], "finite": jn["finite"] and jo["finite"],
++    }
++    summ["correct"] = summ["bitwise_equal"] and summ["finite"] and on_ovr_ms == list(range(5, 17)) and on_ku8_ms == list(range(9, 17))
++    summ["zero_jit"] = not jn["jit_new_after_warm"]
++    json.dump(summ, open(OUT + "_summary.json", "w"), indent=1)
++    print(json.dumps(summ, indent=1))
++
++
++if __name__ == "__main__":
++    child() if os.environ.get("MODE") == "child" else parent()
+diff --git a/python/sglang/srt/rocm_muse_spark/model.py b/python/sglang/srt/rocm_muse_spark/model.py
+index 7a36be21..745983bf 100644
+--- a/python/sglang/srt/rocm_muse_spark/model.py
++++ b/python/sglang/srt/rocm_muse_spark/model.py
+@@ -1597,6 +1597,26 @@ class MuseSpark1xForCausalLM(nn.Module):
+             for module in self.model.modules():
+                 if isinstance(module, MuseSpark1xMoE):
+                     module.warm_router_tail()
++        if _moe_backend() == "flydsl":
++            from sglang.srt.rocm_muse_spark import muse_moe_flydsl as _flydsl
++
++            if _flydsl.USE_FLYDSL_SMALLM:
++                for module in self.model.modules():
++                    if isinstance(module, MuseSpark1xMoE) and isinstance(
++                        module.experts, MuseSpark1xMxfp4Experts
++                    ) and module.experts.w13_weight.is_cuda:
++                        exp = module.experts
++                        _flydsl.warm_flydsl_smallm(
++                            lambda x, sc, ids, _e=exp, _m=module: _e(
++                                x, sc, ids, _m.local_expert_start, _m.post_expert_norm
++                            ),
++                            exp.expert_hidden_size,
++                            module.top_k,
++                            module.num_local_experts,
++                            module.local_expert_start,
++                            exp.w13_weight.device,
++                            rank=module.ep_rank,
++                        )
+ 
+ 
+ EntryClass = [MuseSpark1xForCausalLM]
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py b/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
+index e734a725..435b30da 100644
+--- a/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
++++ b/python/sglang/srt/rocm_muse_spark/muse_moe_flydsl.py
+@@ -8,6 +8,8 @@ then weighted sum) are FlyDSL kernels.
+ """
+ 
+ import functools
++import logging
++import os
+ 
+ import torch
+ 
+@@ -39,6 +41,26 @@ _LARGE_M_FP4 = dict(
+ )
+ 
+ 
++logger = logging.getLogger(__name__)
++
++# m-moe-decode design C, behind SGLANG_MUSE_FLYDSL_SMALLM=1 (off by default): stage-local
++# tiles for the MXFP4 expert GEMMs at decode M. At 4 < M <= 16 a local expert's rows fit one
++# BLOCK_M tile, so each launch is pure weight streaming over ~8 distinct experts; the served
++# gate_up BN64 / 2-wave tile gives too few workgroups to keep enough loads in flight. BN16
++# for gate_up quadruples them (down keeps BN64); at 8 < M <= 16 down also takes K_UNROLL 8.
++# Offline (62 layers, rank 0 EP4, real served ids, graph-captured): -354 us/step over the
++# served M mix, inter and y bitwise identical to the served tile (eval/flydsl_smallm/).
++USE_FLYDSL_SMALLM = os.environ.get("SGLANG_MUSE_FLYDSL_SMALLM", "0") == "1"
++
++
++def _smallm_overrides(M: int) -> dict:
++    if 4 < M <= 8:
++        return {"GEMM1_BLOCK_N": 16}
++    if 8 < M <= 16:
++        return {"GEMM1_BLOCK_N": 16, "GEMM2_FLYDSL_K_UNROLL": 8}
++    return {}
++
++
+ def _require_flydsl():
+     try:
+         import flydsl.expr as fx
+@@ -119,9 +141,38 @@ def _pick_flydsl_config(M: int, topk: int, E: int, mxfp4: bool) -> dict:
+             # climbs. Halving the re-reads is worth 5-9% from M=256 up; below
+             # M=64 the narrower weight stream matters more and this loses.
+             cfg["GEMM2_BLOCK_N"] = 256
++    if mxfp4 and USE_FLYDSL_SMALLM:
++        cfg.update(_smallm_overrides(M))
+     return cfg
+ 
+ 
++_SMALLM_WARMED: set = set()
++
++
++@torch.no_grad()
++def warm_flydsl_smallm(experts_fn, hidden_size, top_k, num_local_experts, local_start, device, rank=None):
++    """Compile the SGLANG_MUSE_FLYDSL_SMALLM GEMM variants (M=8 and M=16 tiles; the
++    compiled kernels do not depend on M) on this rank before capture and serving."""
++    key = (device.index, int(hidden_size), int(top_k))
++    if not USE_FLYDSL_SMALLM or key in _SMALLM_WARMED:
++        return
++    _SMALLM_WARMED.add(key)
++    for M in (5, 8, 9, 16):
++        x = torch.randn(M, hidden_size, device=device, dtype=torch.float32).to(torch.bfloat16)
++        ids = torch.stack(
++            [torch.randperm(num_local_experts, device=device)[:top_k] for _ in range(M)]
++        ).to(torch.int32) + int(local_start)
++        scores = torch.full((M, top_k), 1.0 / top_k, device=device, dtype=torch.float32)
++        experts_fn(x, scores, ids)
++    torch.cuda.synchronize(device)
++    logger.info(
++        "SGLANG_MUSE_FLYDSL_SMALLM=1: small-M MXFP4 FlyDSL expert tiles dispatched on rank %s "
++        "(device %s): 4<M<=8 GEMM1_BLOCK_N=16; 8<M<=16 GEMM1_BLOCK_N=16 + GEMM2_FLYDSL_K_UNROLL=8; "
++        "warmed M=5,8,9,16",
++        rank, device,
++    )
++
++
+ @functools.lru_cache(maxsize=64)
+ def _cached_finalize_launch(
+     H: int,
+-- 
+2.34.1

@@ -1,0 +1,22 @@
+[runner] 2026-12-02T21:08:09Z node-local copy of this log: /mnt/m2m_nobackup/qiangh/arbor_ab/runlogs/20261202-210716_619dd4ce_acc-musespark-c16-pristine_muse_spark__c16_tput on crsuse2-m2m-v3-207
+[runner] 2026-12-02T21:08:09Z fetch: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-02T21:08:10Z weights: {  "weights_source": "user_path",  "path": "/shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2",  "indexed_shards": 65,  
+[runner] 2026-12-02T21:08:10Z fetch: done
+[runner] 2026-12-02T21:08:10Z prepare: start on crsuse2-m2m-v3-207 job=374644
+[runner] 2026-12-02T21:08:10Z highest GPU VRAM% before start: 0
+[runner] 2026-12-02T21:08:10Z image lmsysorg/sglang-rocm:muse-spark-open @ sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4
+[runner] 2026-12-02T21:08:45Z Arbor 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d at /shared_nfs/qiangh/arbor_ab/runs/20261202-210716_619dd4ce_acc-musespark-c16-pristine/muse_spark__c16_tput/arbor (local commit f4fd708d66a750f06392c5278e667fc97127e4d7 in Arbor's own records)
+[runner] 2026-12-02T21:09:01Z submodule utils/aiperf @ 754356e9a3 extracted
+[runner] 2026-12-02T21:09:01Z InferenceX client 86699be610d5e6916eb6eb5b0c4a74676e8fb53d at /shared_nfs/qiangh/arbor_ab/runs/20261202-210716_619dd4ce_acc-musespark-c16-pristine/muse_spark__c16_tput/infx (layout lib)
+corpus offline load ok: 393
+[runner] 2026-12-02T21:09:54Z prepare: done
+[runner] 2026-12-02T21:09:54Z before: start on crsuse2-m2m-v3-207 job=374644
+[serve_cmd] pristine (no workspace config) launch: sglang, 29 flag words, 27 env vars
+[runner] 2026-12-02T21:13:18Z before: healthy after 204 s
+[runner] 2026-12-02T22:19:53Z before: AgentX (concurrency 16) rc=0 after 3995 s
+[runner] AgentX status=ok total_throughput_per_gpu=11662.16941 e2e_norm_intvty_p90=17.34152 requests=1705/1881
+[runner] 2026-12-02T22:20:57Z before: GSM8K (1319) after 64 s: Accuracy: 0.948 
+[runner] 2026-12-02T22:21:07Z before: server stopped, GPUs free (0 s)
+[runner] 2026-12-02T22:21:07Z before: done
+[runner] 2026-12-02T22:21:07Z cell muse_spark__c16_tput: all phases done
+[runner] 2026-12-02T22:21:09Z container ab_20261202-210716_muse_spark_c16_tput removed

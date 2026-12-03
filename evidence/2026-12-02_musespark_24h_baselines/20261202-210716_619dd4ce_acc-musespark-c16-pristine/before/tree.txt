@@ -1,0 +1,4 @@
+c722c0a160981f21c81cffaab7bbcc117089a2a6 Merge pull request #276 from radixark/amd-support
+ M python/pyproject.toml
+ M python/sglang/kernels/aot/pyproject.toml
+ D python/sglang/kernels/aot/pyproject_rocm.toml

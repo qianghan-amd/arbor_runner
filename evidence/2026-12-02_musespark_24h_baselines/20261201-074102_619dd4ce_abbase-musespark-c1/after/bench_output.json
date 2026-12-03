@@ -1,0 +1,22 @@
+{
+  "total_throughput": 2931.6687,
+  "output_throughput": 30.60028,
+  "total_throughput_per_gpu": 2931.6687,
+  "conc": 1,
+  "tp": 4,
+  "ep": 4,
+  "scenario_type": "agentic-coding",
+  "spec_decoding": "dflash",
+  "kv_offloading": "none",
+  "num_requests_successful": 442,
+  "num_requests_total": 453,
+  "kv_cache_hit_rate": 0.93867,
+  "agg_json_path": "/workspace/exp/after/agg_musespark_sglang_agentx_conc1.json",
+  "status": "ok",
+  "p90_tpot_s": 0.00898,
+  "p90_ttft_s": 1.49983,
+  "e2e_norm_intvty_p50": 107.77444,
+  "e2e_norm_intvty_p90": 68.36103,
+  "num_requests_measured": 442,
+  "num_requests_warmup": 11
+}

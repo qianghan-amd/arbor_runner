@@ -1,0 +1,1574 @@
+From 465cb301ed5b061f9e724b3085ccf3f498a4431e Mon Sep 17 00:00:00 2001
+From: root <root@crsuse2-m2m-v3-036.us-east2-a.compute.internal>
+Date: Tue, 1 Dec 2026 18:57:45 +0000
+Subject: [PATCH] =?UTF-8?q?iter-13:=20m-moe-prefill-kernel.a.s4=20?=
+ =?UTF-8?q?=E2=80=94=20put=20design=20A=20(a16w4=202-stage=20MXFP4=20MoE?=
+ =?UTF-8?q?=20with=20the=20store-once=20stage=202)=20in=20the=20tree=20beh?=
+ =?UTF-8?q?ind=20SGLANG=5FMUSE=5FMOE=5FA16W4,=20default=20off.=20With=20th?=
+ =?UTF-8?q?e=20switch=20on,=20all=2060=20MXFP4=20layers=20are=20preshuffle?=
+ =?UTF-8?q?d=20at=20load,=20every=20kernel=20is=20compiled=20before=20heal?=
+ =?UTF-8?q?thy,=20and=20prefill=20and=20decode=20both=20go=20through=20a16?=
+ =?UTF-8?q?w4=20(a=20second=20layout=20doesn't=20fit=20in=20memory).=20Off?=
+ =?UTF-8?q?line:=20=E2=89=A573.3=20dB=20vs=20stock=20with=20NaN=20poisonin?=
+ =?UTF-8?q?g,=20negative=20control=20fires=2014/14,=20CUDA=20graphs=20repl?=
+ =?UTF-8?q?ay=20bit-identical,=200=20JIT=20after=20warmup.=20TP4=20smoke:?=
+ =?UTF-8?q?=20all=204=20ranks=20log=20the=20switch,=200=20new=20cache=20fi?=
+ =?UTF-8?q?les=20after=20healthy,=20retrieval=203/3,=20arithmetic=2016/16.?=
+ =?UTF-8?q?=20Step=204=20of=20the=20plan;=20S5=20turns=20it=20on=20for=20t?=
+ =?UTF-8?q?he=20C16=20A/B,=20where=20S3=20measured=200.52=E2=80=930.68x=20?=
+ =?UTF-8?q?stock=20across=20the=20prefill=20MoE=20region.?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ eval/eval_moe_prefill_a_s4.json               | 173 ++++++
+ eval/eval_moe_prefill_a_s4.py                 | 245 ++++++++
+ eval/s4_smoke/launch_moe.sh                   |  30 +
+ eval/s4_smoke/moe_smoke_probe.py              |  43 ++
+ eval/s4_smoke/smoke_moe_new_cache_files.txt   |   0
+ eval/s4_smoke/smoke_moe_probe.json            | 106 ++++
+ eval/s4_smoke/smoke_moe_switch_lines.txt      |  12 +
+ python/sglang/srt/rocm_muse_spark/model.py    |  81 +++
+ .../srt/rocm_muse_spark/muse_moe_a16w4.py     | 226 ++++++++
+ .../rocm_muse_spark/muse_moe_a16w4_gemm2.py   | 540 ++++++++++++++++++
+ 10 files changed, 1456 insertions(+)
+ create mode 100644 eval/eval_moe_prefill_a_s4.json
+ create mode 100644 eval/eval_moe_prefill_a_s4.py
+ create mode 100755 eval/s4_smoke/launch_moe.sh
+ create mode 100644 eval/s4_smoke/moe_smoke_probe.py
+ create mode 100644 eval/s4_smoke/smoke_moe_new_cache_files.txt
+ create mode 100644 eval/s4_smoke/smoke_moe_probe.json
+ create mode 100644 eval/s4_smoke/smoke_moe_switch_lines.txt
+ create mode 100644 python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
+ create mode 100644 python/sglang/srt/rocm_muse_spark/muse_moe_a16w4_gemm2.py
+
+diff --git a/eval/eval_moe_prefill_a_s4.json b/eval/eval_moe_prefill_a_s4.json
+new file mode 100644
+index 00000000..8685081e
+--- /dev/null
++++ b/eval/eval_moe_prefill_a_s4.json
+@@ -0,0 +1,173 @@
++{
++ "item": "m-moe-prefill-kernel.a.s4",
++ "switch": "SGLANG_MUSE_MOE_A16W4",
++ "gate_snr_db": 45.0,
++ "switch_default_off": true,
++ "switch_on_reads_on": true,
++ "preshuffle_warmup_s": 4.542676210403442,
++ "new_cache_files_in_warmup": 2,
++ "graph_capture_replay_ok": true,
++ "graphs": {
++  "T8": true,
++  "T64": true,
++  "T128": true
++ },
++ "new_cache_files_after_warmup": [],
++ "zero_jit": true,
++ "snr_db": 73.28221905019853,
++ "correct": true,
++ "negative_control_fired": true,
++ "negative_control_cases": 14,
++ "negative_control_max_snr_db": 3.045632188189206,
++ "poisoned": true,
++ "cases": {
++  "cell_3536": {
++   "T": 3536,
++   "local_rows": 7070,
++   "start": 0,
++   "snr_db": 75.48249975711256,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "cell_6572": {
++   "T": 6572,
++   "local_rows": 13140,
++   "start": 0,
++   "snr_db": 75.50482974708886,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "cell_16384": {
++   "T": 16384,
++   "local_rows": 32416,
++   "start": 0,
++   "snr_db": 75.50774048811226,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "cell_6572_skew1.0": {
++   "T": 6572,
++   "local_rows": 12203,
++   "start": 0,
++   "snr_db": 75.90612304789053,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "tiny_1": {
++   "T": 1,
++   "local_rows": 3,
++   "start": 0,
++   "snr_db": 95.0126554968817,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "tiny_8": {
++   "T": 8,
++   "local_rows": 11,
++   "start": 0,
++   "snr_db": 75.28000284443893,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "tiny_64": {
++   "T": 64,
++   "local_rows": 125,
++   "start": 0,
++   "snr_db": 78.447837729108,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "tiny_128": {
++   "T": 128,
++   "local_rows": 275,
++   "start": 0,
++   "snr_db": 73.28221905019853,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "tiny_600": {
++   "T": 600,
++   "local_rows": 1236,
++   "start": 0,
++   "snr_db": 76.02286167786582,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "empty_experts": {
++   "T": 2048,
++   "local_rows": 3987,
++   "start": 0,
++   "snr_db": 75.62542710920754,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "one_row_expert": {
++   "T": 3000,
++   "local_rows": 5981,
++   "start": 0,
++   "snr_db": 75.70435401720745,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "all_local_on_expert_0": {
++   "T": 4096,
++   "local_rows": 4096,
++   "start": 0,
++   "snr_db": 76.4604609395238,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  },
++  "all_routes_local": {
++   "T": 2048,
++   "local_rows": 16384,
++   "start": 0,
++   "snr_db": 73.99431726824042,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": 3.045632188189206,
++   "neg_fired": true
++  },
++  "no_local_routes": {
++   "T": 1024,
++   "local_rows": 0,
++   "start": 0,
++   "snr_db": 999.0,
++   "finite": true,
++   "pass": true
++  },
++  "rank2_cell_3536": {
++   "T": 3536,
++   "local_rows": 7192,
++   "start": 128,
++   "snr_db": 75.56978728914646,
++   "finite": true,
++   "pass": true,
++   "neg_snr_db": -999.0,
++   "neg_fired": true
++  }
++ }
++}
+\ No newline at end of file
+diff --git a/eval/eval_moe_prefill_a_s4.py b/eval/eval_moe_prefill_a_s4.py
+new file mode 100644
+index 00000000..5900cecb
+--- /dev/null
++++ b/eval/eval_moe_prefill_a_s4.py
+@@ -0,0 +1,245 @@
++"""m-moe-prefill-kernel.a.s4: design A in the tree (SGLANG_MUSE_MOE_A16W4, default off).
++
++Drives the served module (MuseSpark1xMxfp4Experts.forward) both ways on one EP4 rank:
++stock (switch off: muse_moe_flydsl on the native layout) and in-tree a16w4 (after
++muse_moe_a16w4.preshuffle_experts_ + warmup, the same calls post_load_weights makes).
++
++- correctness: SNR vs stock >= 45 dB over the prefill cells, tiny/decode batches and the
++  routing edges, with stage 2's output NaN-poisoned (every row the finalize reads is
++  written); negative control (stage-2 slot shifted by one) must fall below the gate;
++- decode graph capture: the a16w4 forward captured in a CUDA graph at T=8/64/128 and
++  replayed on new inputs equals the eager output bit for bit;
++- zero JIT: no new file in the FlyDSL/Triton/AITER caches across new token counts after
++  warmup (the token count is a runtime kernel argument);
++- switch default off: with the variable unset, enabled() is False.
++"""
++import json
++import math
++import os
++import sys
++import time
++from pathlib import Path
++
++import torch
++
++sys.path.insert(0, "/sgl-workspace/sglang/python")
++sys.path.insert(0, "/sgl-workspace/sglang/eval")
++import eval_moe_prefill_ref as R  # noqa: E402
++
++from sglang.srt.rocm_muse_spark import muse_moe_a16w4 as A  # noqa: E402
++from sglang.srt.rocm_muse_spark import muse_moe_a16w4_gemm2 as G2  # noqa: E402
++from sglang.srt.rocm_muse_spark.model import MuseSpark1xMxfp4Experts  # noqa: E402
++
++dev = R.dev
++E, H, I, TK, ETOT = R.E, R.H, R.I, R.TOPK, 256
++GATE = 45.0
++CACHES = [Path.home() / ".flydsl", Path.home() / ".triton", Path("/sgl-workspace/aiter/aiter/jit"),
++          Path.home() / ".cache" / "torch_extensions"]
++
++
++def cache_files():
++    s = set()
++    for c in CACHES:
++        if c.exists():
++            for p in c.rglob("*"):
++                if p.is_file():
++                    s.add(str(p))
++    return s
++
++
++def snr(a, b):
++    a, b = a.float(), b.float()
++    den = (a - b).pow(2).mean().item()
++    num = b.pow(2).mean().item()
++    if den == 0:
++        return 999.0
++    if num == 0:
++        return -999.0
++    return 10 * math.log10(num / den)
++
++
++class Norm(torch.nn.Module):
++    def __init__(self, w):
++        super().__init__()
++        self.weight = w
++        self.eps = 1e-8
++        self.zero_centered_gamma = True
++        self.gain_center = 1.0
++
++
++g = torch.Generator(device=dev)
++g.manual_seed(13)
++
++_orig_store = G2.gemm2_store
++MODE = {"poison": True, "neg": False}
++
++
++def _patched_store(**kw):
++    if MODE["poison"]:
++        kw["flat_out"].fill_(float("nan"))
++    if MODE["neg"]:
++        sid = kw["sorted_ids"]
++        M = kw["n_tokens"]
++        t2 = sid & 0xFFFFFF
++        sl2 = (((sid >> 24) & 0xFF) + 1) % kw["topk"]
++        kw["sorted_ids"] = torch.where(t2 < M, t2 | (sl2 << 24), sid).to(torch.int32)
++    return _orig_store(**kw)
++
++
++def served_routing(T, skew=0.0):
++    lg = torch.randn(T, ETOT, device=dev, generator=g)
++    bias = torch.randn(ETOT, device=dev, generator=g) * skew
++    tw = torch.empty(T, TK, device=dev)
++    ti = torch.empty(T, TK, device=dev, dtype=torch.int32)
++    R.fused_muse_spark_routing_op(lg, bias, tw, ti, TK, 1.0, R.OUT_MULT, 1e-15, 0, True, True)
++    return tw, ti
++
++
++def random_routing(T, allowed=None):
++    pool = torch.arange(ETOT, device=dev) if allowed is None else allowed
++    r = torch.rand(T, pool.numel(), device=dev, generator=g)
++    ti = pool[torch.argsort(r, dim=1)[:, :TK]].to(torch.int32)
++    tw = torch.rand(T, TK, device=dev, generator=g) * R.OUT_MULT
++    return tw, ti
++
++
++def main():
++    out_path = sys.argv[1]
++    res = {"item": "m-moe-prefill-kernel.a.s4", "switch": A.ENV_SWITCH, "gate_snr_db": GATE}
++    os.environ.pop(A.ENV_SWITCH, None)
++    res["switch_default_off"] = not A.enabled()
++    os.environ[A.ENV_SWITCH] = "1"
++    res["switch_on_reads_on"] = A.enabled()
++    os.environ.pop(A.ENV_SWITCH, None)
++
++    stock = MuseSpark1xMxfp4Experts(E, H, I).to(dev)
++    stock.w13_weight.data = torch.randint(0, 256, stock.w13_weight.shape, device=dev,
++                                          dtype=torch.uint8, generator=g)
++    stock.w2_weight.data = torch.randint(0, 256, stock.w2_weight.shape, device=dev,
++                                         dtype=torch.uint8, generator=g)
++    stock.w13_weight_scale.data = torch.randint(118, 124, stock.w13_weight_scale.shape,
++                                                device=dev, dtype=torch.uint8, generator=g)
++    stock.w2_weight_scale.data = torch.randint(118, 124, stock.w2_weight_scale.shape,
++                                               device=dev, dtype=torch.uint8, generator=g)
++    norm = Norm(torch.randn(H, device=dev, dtype=torch.bfloat16, generator=g) * 0.1)
++    a16 = MuseSpark1xMxfp4Experts(E, H, I).to(dev)
++    for n in ("w13_weight", "w2_weight", "w13_weight_scale", "w2_weight_scale"):
++        getattr(a16, n).data = getattr(stock, n).data.clone()
++    t0 = time.time()
++    A.preshuffle_experts_(a16)
++    a16._num_experts_total = ETOT
++    before_warm = cache_files()
++    for start in (0, 128):
++        A.warmup(a16, ETOT, start, TK, norm.weight, norm.eps, 1.0, True)
++    res["preshuffle_warmup_s"] = time.time() - t0
++    res["new_cache_files_in_warmup"] = len(cache_files() - before_warm)
++    G2.gemm2_store = _patched_store
++    after_warm = cache_files()
++
++    def run(x, tw, ti, start, neg=False):
++        MODE["neg"] = neg
++        o = a16.forward(x, tw, ti, start, norm)
++        MODE["neg"] = False
++        return o
++
++    cases = {}
++
++    def case(name, T, routing, start=0, neg=True):
++        x = torch.randn(T, H, device=dev, dtype=torch.bfloat16, generator=g)
++        tw, ti = routing
++        ref = stock.forward(x, tw, ti, start, norm)
++        out = run(x, tw, ti, start)
++        torch.cuda.synchronize()
++        local = (ti >= start) & (ti < start + E)
++        c = {"T": T, "local_rows": int(local.sum()), "start": start,
++             "snr_db": snr(out, ref), "finite": bool(torch.isfinite(out).all())}
++        if c["local_rows"] == 0:
++            c["snr_db"] = 999.0 if torch.equal(out, ref) else -999.0
++        c["pass"] = c["finite"] and c["snr_db"] >= GATE
++        if neg and c["local_rows"] > 0:
++            bad = run(x, tw, ti, start, neg=True)
++            torch.cuda.synchronize()
++            fin = bool(torch.isfinite(bad).all())
++            c["neg_snr_db"] = snr(bad, ref) if fin else -999.0
++            c["neg_fired"] = (not fin) or c["neg_snr_db"] < GATE
++        print(name, {k: (round(v, 2) if isinstance(v, float) else v) for k, v in c.items()},
++              flush=True)
++        cases[name] = c
++
++    for T in (3536, 6572, 16384):
++        case(f"cell_{T}", T, served_routing(T))
++    case("cell_6572_skew1.0", 6572, served_routing(6572, 1.0))
++    for T in (1, 8, 64, 128, 600):
++        case(f"tiny_{T}", T, served_routing(T))
++    allowed = torch.tensor([e for e in range(ETOT) if e not in (5, 17, 40)], device=dev)
++    case("empty_experts", 2048, random_routing(2048, allowed))
++    allowed = torch.tensor([e for e in range(ETOT) if e != 7], device=dev)
++    tw, ti = random_routing(3000, allowed)
++    ti[123, 3] = 7
++    case("one_row_expert", 3000, (tw, ti))
++    tw, ti = random_routing(4096, torch.arange(E, ETOT, device=dev))
++    ti[:, 0] = 0
++    case("all_local_on_expert_0", 4096, (tw, ti))
++    case("all_routes_local", 2048, random_routing(2048, torch.arange(E, device=dev)))
++    case("no_local_routes", 1024, random_routing(1024, torch.arange(E, ETOT, device=dev)),
++         neg=False)
++    case("rank2_cell_3536", 3536, served_routing(3536), start=128)
++
++    # decode graph capture: capture at T, replay with new inputs, compare to eager
++    MODE["poison"] = False
++    graphs = {}
++    for T in (8, 64, 128):
++        x = torch.randn(T, H, device=dev, dtype=torch.bfloat16, generator=g)
++        tw, ti = served_routing(T)
++        s = torch.cuda.Stream()
++        s.wait_stream(torch.cuda.current_stream())
++        with torch.cuda.stream(s):
++            for _ in range(2):
++                a16.forward(x, tw, ti, 0, norm)
++        torch.cuda.current_stream().wait_stream(s)
++        gr = torch.cuda.CUDAGraph()
++        with torch.cuda.graph(gr):
++            out_g = a16.forward(x, tw, ti, 0, norm)
++        ok = True
++        for _ in range(3):
++            x.copy_(torch.randn(T, H, device=dev, dtype=torch.bfloat16, generator=g))
++            tw2, ti2 = served_routing(T)
++            tw.copy_(tw2)
++            ti.copy_(ti2)
++            gr.replay()
++            torch.cuda.synchronize()
++            eager = a16.forward(x, tw, ti, 0, norm)
++            ref = stock.forward(x, tw, ti, 0, norm)
++            torch.cuda.synchronize()
++            ok = ok and torch.equal(out_g, eager) and snr(out_g, ref) >= GATE
++        graphs[f"T{T}"] = ok
++        print("graph", T, ok, flush=True)
++    res["graph_capture_replay_ok"] = all(graphs.values())
++    res["graphs"] = graphs
++
++    # zero JIT across token counts after warmup
++    for T in (2, 33, 1000, 5000, 12345):
++        tw, ti = served_routing(T)
++        a16.forward(torch.randn(T, H, device=dev, dtype=torch.bfloat16, generator=g), tw, ti, 0,
++                    norm)
++    torch.cuda.synchronize()
++    new = sorted(cache_files() - after_warm)
++    res["new_cache_files_after_warmup"] = new
++    res["zero_jit"] = len(new) == 0
++
++    neg = [c for c in cases.values() if "neg_fired" in c]
++    res.update({
++        "snr_db": min(c["snr_db"] for c in cases.values()),
++        "correct": all(c["pass"] for c in cases.values()),
++        "negative_control_fired": all(c["neg_fired"] for c in neg),
++        "negative_control_cases": len(neg),
++        "negative_control_max_snr_db": max(c["neg_snr_db"] for c in neg),
++        "poisoned": True,
++        "cases": cases,
++    })
++    json.dump(res, open(out_path, "w"), indent=1)
++    print({k: v for k, v in res.items() if k != "cases"})
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/eval/s4_smoke/launch_moe.sh b/eval/s4_smoke/launch_moe.sh
+new file mode 100755
+index 00000000..8e71db1c
+--- /dev/null
++++ b/eval/s4_smoke/launch_moe.sh
+@@ -0,0 +1,30 @@
++#!/bin/bash
++export HIP_VISIBLE_DEVICES=0,1,2,3
++export HF_HUB_OFFLINE='1'
++export MUSE_MOE_BACKEND='flydsl'
++export PYTHONNOUSERSITE='1'
++export SGLANG_TIMEOUT_KEEP_ALIVE='900'
++export SGLANG_USE_AITER='1'
++export SGLANG_USE_AITER_UNIFIED_ATTN='1'
++export MODEL_PREFIX='musespark'
++export FRAMEWORK='sglang'
++export HF_HUB_CACHE='/hf-hub'
++export AIPERF_HTTP_TCP_USER_TIMEOUT='900000'
++export AIPERF_REQUIRED_SERVER_METRIC_PREFIX='sglang:'
++export PRECISION='fp4'
++export SPEC_DECODING='dflash'
++export RUNNER_TYPE='mi355x'
++export IMAGE='lmsysorg/sglang-rocm:muse-spark-open'
++export TP='4'
++export EP_SIZE='4'
++export DP_ATTENTION='false'
++export KV_OFFLOADING='none'
++export TOTAL_CPU_DRAM_GB='0'
++export DURATION='3600'
++export WEKA_LOADER_OVERRIDE='semianalysis_cc_traces_weka_062126_256k'
++export INFMAX_CONTAINER_WORKSPACE='/workspace/InferenceX'
++export AIPERF_DATASET_MMAP_CACHE_DIR='/aiperf_mmap_cache'
++export GPU_COUNT='4'
++export SGLANG_AITER_PREFILL_PACKED=1
++export SGLANG_MUSE_MOE_A16W4=1
++exec python3 -m sglang.launch_server --model-path amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4 --host 0.0.0.0 --port 31400 --tensor-parallel-size 4 --expert-parallel-size 4 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics
+diff --git a/eval/s4_smoke/moe_smoke_probe.py b/eval/s4_smoke/moe_smoke_probe.py
+new file mode 100644
+index 00000000..fee62529
+--- /dev/null
++++ b/eval/s4_smoke/moe_smoke_probe.py
+@@ -0,0 +1,43 @@
++"""a.s4 smoke probe: long-context retrieval (prefill through a16w4 at >1k rows) and
++arithmetic word problems (decode through a16w4) against the TP4 server on :31400."""
++import json, random, re, sys, urllib.request
++
++URL = "http://localhost:31400/v1/chat/completions"
++
++
++def ask(msg, max_tokens=2048):
++    body = {"model": "x", "messages": [{"role": "user", "content": msg}], "temperature": 0,
++            "max_tokens": max_tokens}
++    req = urllib.request.Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
++    r = json.load(urllib.request.urlopen(req, timeout=900))
++    m = r["choices"][0]["message"]
++    return (m.get("content") or ""), r["usage"]
++
++
++res = {"retrieval": [], "math": []}
++rnd = random.Random(7)
++words = "alpha beta gamma delta river stone cloud paper lamp orange window garden copper".split()
++for k, n in enumerate((3000, 8000, 20000)):
++    code = str(rnd.randint(100000, 999999))
++    filler = [" ".join(rnd.choice(words) for _ in range(12)) + "." for _ in range(n // 12)]
++    filler.insert(rnd.randint(len(filler) // 4, 3 * len(filler) // 4),
++                  f"The secret access code for vault {k} is {code}.")
++    q = "\n".join(filler) + f"\n\nWhat is the secret access code for vault {k}? Reply with the number only."
++    out, usage = ask(q, 1024)
++    res["retrieval"].append({"words": n, "prompt_tokens": usage["prompt_tokens"],
++                             "ok": code in out, "tail": out[-80:]})
++    print(res["retrieval"][-1], flush=True)
++for i in range(16):
++    a, b, c = rnd.randint(12, 99), rnd.randint(3, 19), rnd.randint(5, 60)
++    ans = a * b - c
++    q = (f"A shop has {a} boxes with {b} apples each. It sells {c} apples. "
++         f"How many apples are left? End your answer with 'ANSWER: <number>'.")
++    out, usage = ask(q)
++    m = re.findall(r"ANSWER:\s*\**\s*(-?[\d,]+)", out)
++    got = int(m[-1].replace(",", "")) if m else None
++    res["math"].append({"expected": ans, "got": got, "ok": got == ans})
++    print(res["math"][-1], flush=True)
++res["retrieval_ok"] = sum(r["ok"] for r in res["retrieval"])
++res["math_ok"] = sum(r["ok"] for r in res["math"])
++json.dump(res, open(sys.argv[1], "w"), indent=1)
++print("retrieval", res["retrieval_ok"], "/", len(res["retrieval"]), "math", res["math_ok"], "/", len(res["math"]))
+diff --git a/eval/s4_smoke/smoke_moe_new_cache_files.txt b/eval/s4_smoke/smoke_moe_new_cache_files.txt
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/eval/s4_smoke/smoke_moe_probe.json b/eval/s4_smoke/smoke_moe_probe.json
+new file mode 100644
+index 00000000..44c03119
+--- /dev/null
++++ b/eval/s4_smoke/smoke_moe_probe.json
+@@ -0,0 +1,106 @@
++{
++ "retrieval": [
++  {
++   "words": 3000,
++   "prompt_tokens": 3444,
++   "ok": true,
++   "tail": "439563"
++  },
++  {
++   "words": 8000,
++   "prompt_tokens": 8892,
++   "ok": true,
++   "tail": "975856"
++  },
++  {
++   "words": 20000,
++   "prompt_tokens": 21954,
++   "ok": true,
++   "tail": "126914"
++  }
++ ],
++ "math": [
++  {
++   "expected": 824,
++   "got": 824,
++   "ok": true
++  },
++  {
++   "expected": 773,
++   "got": 773,
++   "ok": true
++  },
++  {
++   "expected": 1661,
++   "got": 1661,
++   "ok": true
++  },
++  {
++   "expected": 996,
++   "got": 996,
++   "ok": true
++  },
++  {
++   "expected": 740,
++   "got": 740,
++   "ok": true
++  },
++  {
++   "expected": 409,
++   "got": 409,
++   "ok": true
++  },
++  {
++   "expected": 772,
++   "got": 772,
++   "ok": true
++  },
++  {
++   "expected": 213,
++   "got": 213,
++   "ok": true
++  },
++  {
++   "expected": 1215,
++   "got": 1215,
++   "ok": true
++  },
++  {
++   "expected": 564,
++   "got": 564,
++   "ok": true
++  },
++  {
++   "expected": 558,
++   "got": 558,
++   "ok": true
++  },
++  {
++   "expected": 398,
++   "got": 398,
++   "ok": true
++  },
++  {
++   "expected": 212,
++   "got": 212,
++   "ok": true
++  },
++  {
++   "expected": 431,
++   "got": 431,
++   "ok": true
++  },
++  {
++   "expected": 156,
++   "got": 156,
++   "ok": true
++  },
++  {
++   "expected": 512,
++   "got": 512,
++   "ok": true
++  }
++ ],
++ "retrieval_ok": 3,
++ "math_ok": 16
++}
+\ No newline at end of file
+diff --git a/eval/s4_smoke/smoke_moe_switch_lines.txt b/eval/s4_smoke/smoke_moe_switch_lines.txt
+new file mode 100644
+index 00000000..529e2096
+--- /dev/null
++++ b/eval/s4_smoke/smoke_moe_switch_lines.txt
+@@ -0,0 +1,12 @@
++[2026-12-01 18:54:15 TP1 EP1] SGLANG_MUSE_MOE_A16W4=1 on rank 1: Muse MoE dispatches to a16w4 (first call M=8, E=64/256, H=4096, I=4096)
++[2026-12-01 18:54:15 TP2 EP2] SGLANG_MUSE_MOE_A16W4=1 on rank 2: Muse MoE dispatches to a16w4 (first call M=8, E=64/256, H=4096, I=4096)
++[2026-12-01 18:54:15 TP1 EP1] SGLANG_MUSE_MOE_A16W4=1 on rank 1: 60 MXFP4 MoE layers preshuffled to the a16w4 layout, kernels compiled (1 warmup variants)
++[2026-12-01 18:54:15 TP2 EP2] SGLANG_MUSE_MOE_A16W4=1 on rank 2: 60 MXFP4 MoE layers preshuffled to the a16w4 layout, kernels compiled (1 warmup variants)
++[2026-12-01 18:54:16 TP3 EP3] SGLANG_MUSE_MOE_A16W4=1 on rank 3: Muse MoE dispatches to a16w4 (first call M=8, E=64/256, H=4096, I=4096)
++[2026-12-01 18:54:17 TP3 EP3] SGLANG_MUSE_MOE_A16W4=1 on rank 3: 60 MXFP4 MoE layers preshuffled to the a16w4 layout, kernels compiled (1 warmup variants)
++[2026-12-01 18:54:18 TP0 EP0] SGLANG_MUSE_MOE_A16W4=1 on rank 0: Muse MoE dispatches to a16w4 (first call M=8, E=64/256, H=4096, I=4096)
++[2026-12-01 18:54:18 TP0 EP0] SGLANG_MUSE_MOE_A16W4=1 on rank 0: 60 MXFP4 MoE layers preshuffled to the a16w4 layout, kernels compiled (1 warmup variants)
++[2026-12-01 18:54:32 TP1 EP1] SGLANG_MUSE_MOE_A16W4=1 on rank 1: Muse MoE prefill dispatch to a16w4 (M=1024)
++[2026-12-01 18:54:32 TP3 EP3] SGLANG_MUSE_MOE_A16W4=1 on rank 3: Muse MoE prefill dispatch to a16w4 (M=1024)
++[2026-12-01 18:54:32 TP0 EP0] SGLANG_MUSE_MOE_A16W4=1 on rank 0: Muse MoE prefill dispatch to a16w4 (M=1024)
++[2026-12-01 18:54:32 TP2 EP2] SGLANG_MUSE_MOE_A16W4=1 on rank 2: Muse MoE prefill dispatch to a16w4 (M=1024)
+diff --git a/python/sglang/srt/rocm_muse_spark/model.py b/python/sglang/srt/rocm_muse_spark/model.py
+index 2a40c351..93e005f7 100644
+--- a/python/sglang/srt/rocm_muse_spark/model.py
++++ b/python/sglang/srt/rocm_muse_spark/model.py
+@@ -662,6 +662,27 @@ class MuseSpark1xMxfp4Experts(nn.Module):
+     ) -> torch.Tensor:
+         if hidden_states.shape[0] == 0:
+             return hidden_states
++        if getattr(self, "_a16w4", False):
++            # SGLANG_MUSE_MOE_A16W4=1: weights were preshuffled at load.
++            from sglang.srt.rocm_muse_spark.muse_moe_a16w4 import muse_moe_a16w4
++
++            weight, gain, has_norm = _post_expert_norm_args(post_expert_norm)
++            eps = float(post_expert_norm.eps) if post_expert_norm is not None else 0.0
++            return muse_moe_a16w4(
++                hidden_states,
++                topk_scores,
++                topk_ids,
++                self.w13_weight,
++                self.w2_weight,
++                self.w13_weight_scale,
++                self.w2_weight_scale,
++                self._num_experts_total,
++                int(local_expert_start),
++                weight,
++                eps,
++                post_norm_gain=gain,
++                has_norm=has_norm,
++            )
+         if not _want_fused_moe():
+             raise RuntimeError(
+                 "Quark MXFP4 experts require MUSE_MOE_BACKEND=triton or flydsl"
+@@ -1508,6 +1529,66 @@ class MuseSpark1xForCausalLM(nn.Module):
+             ensure = getattr(op, "_ensure_cached_weights", None)
+             if ensure is not None:
+                 ensure(torch.bfloat16)
++        self._maybe_enable_moe_a16w4()
++
++    @torch.no_grad()
++    def _maybe_enable_moe_a16w4(self) -> None:
++        """SGLANG_MUSE_MOE_A16W4=1: preshuffle the MXFP4 experts and compile the path."""
++        from sglang.srt.rocm_muse_spark import muse_moe_a16w4 as a16w4
++
++        if not a16w4.enabled():
++            return
++        moes = [
++            m
++            for m in self.model.modules()
++            if isinstance(m, MuseSpark1xMoE)
++            and isinstance(m.experts, MuseSpark1xMxfp4Experts)
++        ]
++        rank = a16w4._rank()
++        if not moes or not a16w4.supported(
++            moes[0].experts.num_local_experts,
++            moes[0].expert_hidden_size,
++            moes[0].intermediate_size,
++        ):
++            logger.info(
++                "%s=1 on rank %d: no supported MXFP4 expert layer, a16w4 MoE unused",
++                a16w4.ENV_SWITCH,
++                rank,
++            )
++            return
++        warmed = set()
++        for moe in moes:
++            a16w4.preshuffle_experts_(moe.experts)
++            moe.experts._num_experts_total = int(moe.num_experts)
++            weight, gain, has_norm = _post_expert_norm_args(moe.post_expert_norm)
++            key = (
++                has_norm,
++                None if weight is None else weight.dtype,
++                int(moe.local_expert_start),
++            )
++            if key not in warmed:
++                warmed.add(key)
++                a16w4.warmup(
++                    moe.experts,
++                    int(moe.num_experts),
++                    int(moe.local_expert_start),
++                    int(moe.top_k),
++                    weight,
++                    float(moe.post_expert_norm.eps)
++                    if moe.post_expert_norm is not None
++                    else 0.0,
++                    gain,
++                    has_norm,
++                )
++        torch.cuda.empty_cache()
++        logger.info(
++            "%s=1 on rank %d: %d MXFP4 MoE layers preshuffled to the a16w4 layout, "
++            "kernels compiled (%d warmup variants)",
++            a16w4.ENV_SWITCH,
++            rank,
++            len(moes),
++            len(warmed),
++        )
+ 
+ 
+ EntryClass = [MuseSpark1xForCausalLM]
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
+new file mode 100644
+index 00000000..244340e3
+--- /dev/null
++++ b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4.py
+@@ -0,0 +1,226 @@
++# ruff: noqa: C408
++"""Muse Spark MXFP4 MoE through AITER's FlyDSL a16w4 2-stage kernels (opt-in).
++
++Switch: ``SGLANG_MUSE_MOE_A16W4=1`` (default off).  With the switch on, every Quark
++MXFP4 expert layer is preshuffled once after loading (layout only: the checkpoint's
++E2M1 bytes and E8M0 scales, ``shuffle_weight_a16w4`` / ``shuffle_scale_a16w4``) and
++all its forwards (prefill and decode) run:
++
++- aiter ``moe_sorting`` with an EP expert mask (tiles from routed counts);
++- stage 1: AITER ``flydsl_a16w4_gemm1`` (bf16 A x MXFP4 W dequantized to bf16 in the
++  kernel, bf16 MFMA, fp32 accumulate) + SiLU*up -> bf16 intermediate;
++- stage 2: ``muse_moe_a16w4_gemm2`` (AITER's gemm2 with a STORE epilog: each route row
++  token*topk+slot is written once, no zero fill, no atomics);
++- the in-tree Muse finalize (per-expert RMSNorm + weighted sum), unchanged.
++
++The stock native layout is not kept (a second copy would take ~96 GB per rank out of
++the KV pool), so decode goes through a16w4 too; it is 0.74-0.95x the stock kernel at
++every DFLASH verify size (T >= 8).  All kernels are compiled at load (``warmup``):
++the token count is a runtime argument, so nothing compiles while serving.
++"""
++
++import functools
++import logging
++import os
++
++import torch
++
++logger = logging.getLogger(__name__)
++
++ENV_SWITCH = "SGLANG_MUSE_MOE_A16W4"
++
++# eval/moe_prefill_a.py DEFAULT_CFG (iterations 11-12 sweeps): tile_m 32, tile_k 128 in
++# both stages, N 128 / 256, cached W loads, stage-2 XCD M-group swizzle 4, STORE epilog.
++CFG = dict(
++    tile_m=32,
++    tile_n1=128,
++    tile_k1=128,
++    tile_n2=256,
++    tile_k2=128,
++    k_wave1=1,
++    xcd1=0,
++    xcd2=4,
++    b_nt1=0,
++    b_nt2=0,
++)
++
++_logged = set()
++
++
++def enabled() -> bool:
++    return os.environ.get(ENV_SWITCH, "0").strip().lower() in ("1", "true", "yes", "on")
++
++
++def _rank() -> int:
++    return (
++        torch.distributed.get_rank()
++        if torch.distributed.is_available() and torch.distributed.is_initialized()
++        else 0
++    )
++
++
++def supported(E: int, H: int, I: int) -> bool:
++    c = CFG
++    return (
++        torch.cuda.get_device_properties(0).gcnArchName.startswith("gfx950")
++        and H % c["tile_k1"] == 0
++        and (2 * I) % 256 == 0
++        and I % c["tile_n1"] == 0
++        and I % c["tile_k2"] == 0
++        and H % c["tile_n2"] == 0
++        and E > 0
++    )
++
++
++@torch.no_grad()
++def preshuffle_experts_(experts) -> None:
++    """Replace a MuseSpark1xMxfp4Experts module's weights by the a16w4 layout, in place."""
++    from aiter import dtypes
++    from aiter.ops.shuffle import shuffle_scale_a16w4, shuffle_weight_a16w4
++
++    E, N2, _ = experts.w13_weight.shape
++    _, H, _ = experts.w2_weight.shape
++    for wname, sname, rows in (
++        ("w13_weight", "w13_weight_scale", N2),
++        ("w2_weight", "w2_weight_scale", H),
++    ):
++        w = getattr(experts, wname)
++        s = getattr(experts, sname)
++        ws = (
++            shuffle_weight_a16w4(w.data.view(dtypes.fp4x2), 16, False)
++            .view(torch.uint8)
++            .contiguous()
++        )
++        w.data = ws
++        ss = (
++            shuffle_scale_a16w4(s.data.reshape(E * rows, -1).view(dtypes.fp8_e8m0), E, False)
++            .view(torch.uint8)
++            .contiguous()
++        )
++        s.data = ss
++    experts._a16w4 = True
++
++
++@functools.lru_cache(maxsize=None)
++def expert_mask(E_tot: int, start: int, E: int, device) -> torch.Tensor:
++    """Built at load (warmup), never under graph capture."""
++    m = torch.zeros(E_tot, dtype=torch.int32, device=device)
++    m[start : start + E] = 1
++    return m
++
++
++def muse_moe_a16w4(
++    hidden_states: torch.Tensor,
++    topk_scores: torch.Tensor,
++    topk_ids: torch.Tensor,
++    w13s: torch.Tensor,
++    w2s: torch.Tensor,
++    s13s: torch.Tensor,
++    s2s: torch.Tensor,
++    num_experts_total: int,
++    local_expert_start: int,
++    post_norm_weight: torch.Tensor | None,
++    eps: float,
++    post_norm_gain: float = 0.0,
++    has_norm: bool = True,
++) -> torch.Tensor:
++    from aiter.fused_moe import moe_sorting
++    from aiter.ops.flydsl.kernels.moe_2stage_a16wmix import flydsl_a16w4_gemm1
++
++    from sglang.srt.rocm_muse_spark.muse_moe_a16w4_gemm2 import gemm2_store
++    from sglang.srt.rocm_muse_spark.muse_moe_flydsl import (
++        _cached_finalize_launch,
++        _require_flydsl,
++    )
++
++    fx, _run_compiled = _require_flydsl()
++    c = CFG
++    M, H = hidden_states.shape
++    if M == 0:
++        return hidden_states.new_empty((0, H))
++    if not hidden_states.is_contiguous():
++        hidden_states = hidden_states.contiguous()
++    E = w13s.shape[0]
++    I = w2s.shape[2] * 2
++    topk = topk_ids.shape[1]
++    dev = hidden_states.device
++    if "dispatch" not in _logged:
++        _logged.add("dispatch")
++        logger.info(
++            "%s=1 on rank %d: Muse MoE dispatches to a16w4 (first call M=%d, E=%d/%d, H=%d, I=%d)",
++            ENV_SWITCH, _rank(), M, E, num_experts_total, H, I,
++        )
++    if M >= 1024 and "prefill" not in _logged:
++        _logged.add("prefill")
++        logger.info(
++            "%s=1 on rank %d: Muse MoE prefill dispatch to a16w4 (M=%d)",
++            ENV_SWITCH, _rank(), M,
++        )
++    ids32 = topk_ids.to(torch.int32).contiguous()
++    scores32 = topk_scores.to(torch.float32).contiguous()
++    sid, _sw, seid, nvalid, _ = moe_sorting(
++        ids32,
++        scores32,
++        num_experts_total,
++        H,
++        torch.bfloat16,
++        c["tile_m"],
++        expert_mask=expert_mask(num_experts_total, int(local_expert_start), E, dev),
++    )
++    inter = torch.empty(seid.numel() * c["tile_m"], I, dtype=torch.bfloat16, device=dev)
++    flydsl_a16w4_gemm1(
++        a_bf16=hidden_states, w1_u8=w13s, w1_scale_u8=s13s.view(-1),
++        sorted_expert_ids=seid, cumsum_tensor=nvalid, m_indices=sid,
++        inter_sorted_bf16=inter, n_tokens=M, NE=E, D_HIDDEN=H, D_INTER=I, topk=topk,
++        tile_m=c["tile_m"], tile_n=c["tile_n1"], tile_k=c["tile_k1"],
++        k_wave=c["k_wave1"], b_nt=c["b_nt1"], xcd_swizzle=c["xcd1"], act="silu",
++    )
++    # Rows of non-local routes stay unwritten; the finalize reads local routes only.
++    y = torch.empty(M * topk, H, dtype=torch.bfloat16, device=dev)
++    gemm2_store(
++        inter_sorted_bf16=inter, w2_u8=w2s, w2_scale_u8=s2s.view(-1),
++        sorted_expert_ids=seid, cumsum_tensor=nvalid, sorted_ids=sid, flat_out=y,
++        n_tokens=M, NE=E, D_HIDDEN=H, D_INTER=I, topk=topk, tile_m=c["tile_m"],
++        tile_n=c["tile_n2"], tile_k=c["tile_k2"], b_nt=c["b_nt2"],
++        xcd_swizzle=c["xcd2"],
++    )
++    out = torch.empty((M, H), dtype=hidden_states.dtype, device=dev)
++    has_scale = has_norm and post_norm_weight is not None
++    w_arg = post_norm_weight.contiguous() if has_scale else out
++    wdt = {torch.bfloat16: "bf16", torch.float16: "fp16", torch.float32: "fp32"}[w_arg.dtype]
++    launch = _cached_finalize_launch(int(H), int(topk), bool(has_norm), bool(has_scale), wdt, 1)
++    _run_compiled(
++        launch, y, w_arg, scores32, ids32, out, int(local_expert_start), int(E),
++        float(eps), float(post_norm_gain), int(M),
++        fx.Stream(torch.cuda.current_stream(dev).cuda_stream),
++    )
++    return out
++
++
++@torch.no_grad()
++def warmup(experts, num_experts_total, local_expert_start, top_k, post_norm_weight,
++           eps, post_norm_gain, has_norm) -> None:
++    """Compile every kernel of the path (sorting, both stages, finalize) before serving.
++
++    The token count is a runtime argument of every kernel, so one call per distinct
++    (finalize variant) compiles everything the server will dispatch.
++    """
++    dev = experts.w13_weight.device
++    E = experts.w13_weight.shape[0]
++    H = experts.w2_weight.shape[1]
++    expert_mask(num_experts_total, int(local_expert_start), E, dev)
++    for M in (8, 257):
++        g = torch.Generator(device=dev).manual_seed(M)
++        x = torch.randn(M, H, device=dev, dtype=torch.bfloat16, generator=g) * 0.1
++        ids = torch.stack(
++            [torch.randperm(num_experts_total, device=dev, generator=g)[:top_k] for _ in range(M)]
++        ).to(torch.int32)
++        scores = torch.rand(M, top_k, device=dev, generator=g)
++        out = muse_moe_a16w4(
++            x, scores, ids, experts.w13_weight, experts.w2_weight,
++            experts.w13_weight_scale, experts.w2_weight_scale, num_experts_total,
++            local_expert_start, post_norm_weight, eps, post_norm_gain, has_norm,
++        )
++    torch.cuda.synchronize(dev)
++    if not torch.isfinite(out).all():
++        raise RuntimeError(f"{ENV_SWITCH}: a16w4 MoE warmup produced non-finite output")
+diff --git a/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4_gemm2.py b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4_gemm2.py
+new file mode 100644
+index 00000000..902a799e
+--- /dev/null
++++ b/python/sglang/srt/rocm_muse_spark/muse_moe_a16w4_gemm2.py
+@@ -0,0 +1,540 @@
++"""Muse MoE a16w4 stage 2 (SGLANG_MUSE_MOE_A16W4): copy of AITER moe_2stage_a16wmix/gemm2.py with a
++STORE epilog: each sorted row is a Muse route (token*TOPK+slot, computed in-kernel from the
++sorted id), written once with a plain bf16 store: no zero-filled output, no atomics, no
++route-id or weight tensors. STORE=False is the AITER kernel unchanged."""
++# SPDX-License-Identifier: Apache-2.0
++# Copyright (C) 2025-2026 FlyDSL Project Contributors
++
++import functools
++
++import flydsl.compiler as flyc
++import flydsl.expr as fx
++from flydsl.expr import arith, const_expr, gpu, range_constexpr, rocdl
++from flydsl.expr.typing import T
++from flydsl.expr.typing import Vector as Vec
++
++from aiter.ops.flydsl.kernels.mxfp4_gemm_common import (
++    global_typed_ptr,
++    lds_typed_ptr,
++    lds_vec_load,
++)
++
++from aiter.ops.flydsl.kernels.moe_2stage_a16wmix.utils import (
++    _global_i32_at,
++    _mma_bf16,
++    _raw,
++    _udiv,
++    _umod,
++    make_a_loader,
++    make_b_loader,
++)
++
++# gfx950 CU count; caps the persistent gemm2 grid so high-expert launches (E896) do
++# not over-launch ~max_m_blocks empty CTAs.
++NUM_CU = 256
++
++
++# @flyc.jit is LOAD-BEARING: it AST-rewrites ``if token_id < i32_M`` into an scf.if.
++# Without it the guard runs as a plain Python if (dropped at trace), so the atomic-fadd
++# scatter fires on padded/OOB rows -- ~13x s2 regression (39us -> ~490us at E896).
++@flyc.jit
++def _atomic_bf16_epilog(
++    lds_acc_base_i32,
++    accm,
++    arg_out,
++    arg_stids,
++    arg_sweights,
++    m_row,
++    n_block_idx,
++    wave,
++    lane,
++    i32_M,
++    BM,
++    N_OUT,
++    BN,
++    TOPK,
++    STORE,
++):
++    _kMChunks = BM // 16
++    M_REPS = BM // 8
++    # 4 waves split the BN(=TILE_N) tile (generic over BN, e.g. int4 tile_n=128).
++    _n_per_wave = BN // 4
++    num_acc_n = _n_per_wave // 16
++    _s_count = BN // 64  # each s-iter covers 64 cols (32 lanes x vec2)
++    lane_div_16 = lane // fx.Int32(16)
++    lane_mod_16 = lane % fx.Int32(16)
++    lds_base_fptr = lds_typed_ptr(lds_acc_base_i32, T.f32)
++
++    tx_i32 = fx.Int32(gpu.thread_id("x"))
++    m_lane = tx_i32 // fx.Int32(32)
++    n_lane = tx_i32 % fx.Int32(32)
++    col_start = n_lane * fx.Int32(2)
++
++    def _flat_buffer(arg, elem_ty, align):
++        ptr = global_typed_ptr(arg, elem_ty, align=align)
++        view = fx.Tensor(fx.make_view(ptr, fx.make_layout((1, 1), (1, 1))))
++        return fx.rocdl.make_buffer_tensor(view, max_size=True)
++
++    stids = _flat_buffer(arg_stids, T.i32, 4)
++    sweights = _flat_buffer(arg_sweights, T.f32, 4)
++    out_bf16 = _flat_buffer(arg_out, T.bf16, 4)
++
++    load_i32 = fx.make_copy_atom(fx.rocdl.BufferCopy32b(), fx.Int32)
++    load_f32 = fx.make_copy_atom(fx.rocdl.BufferCopy32b(), fx.Float32)
++    if const_expr(STORE):
++        atomic_bf16x2 = fx.make_copy_atom(fx.rocdl.BufferCopy32b(), fx.BFloat16)
++    else:
++        atomic_bf16x2 = fx.make_copy_atom(
++            fx.rocdl.BufferAtomicPkAdd(fx.BFloat16), fx.BFloat16
++        )
++
++    def load_scalar(atom, src, index, elem_ty):
++        frag = fx.make_rmem_tensor(1, elem_ty)
++        fx.copy(atom, src[None, index], frag)
++        return Vec(frag.load())[0]
++
++    packed = []
++    weight = []
++    for mr in range_constexpr(M_REPS):
++        sorted_pos = m_row + fx.Int32(mr * 8) + m_lane
++        packed.append(load_scalar(load_i32, stids, sorted_pos, fx.Int32))
++        if const_expr(not STORE):
++            weight.append(load_scalar(load_f32, sweights, sorted_pos, fx.Float32))
++
++    for i in range_constexpr(_kMChunks):
++        row_base = fx.Int32(i * 16) + lane_div_16 * fx.Int32(4)
++        for J in range_constexpr(num_acc_n):
++            col = wave * fx.Int32(_n_per_wave) + fx.Int32(J * 16) + lane_mod_16
++            vec = Vec(accm[i][J])
++            for v in range_constexpr(4):
++                idx = (row_base + fx.Int32(v)) * fx.Int32(BN) + col
++                lds_base_fptr[idx] = fx.Float32(vec[v])
++
++    gpu.barrier()
++
++    for mr in range_constexpr(M_REPS):
++        row_in_block = fx.Int32(mr * 8) + m_lane
++        token_id = packed[mr] & fx.Int32(0x00FFFFFF)
++        if const_expr(STORE):
++            out_row = token_id * fx.Int32(TOPK) + (
++                (packed[mr] >> fx.Int32(24)) & fx.Int32(0xFF)
++            )
++        else:
++            out_row = token_id
++        if token_id < i32_M:
++            row_base_addr = (
++                out_row * fx.Int32(N_OUT) + n_block_idx * fx.Int32(BN) + col_start
++            )
++            for s in range_constexpr(_s_count):
++                idx0 = row_in_block * fx.Int32(BN) + col_start + fx.Int32(s * 64)
++                v2 = Vec(
++                    lds_vec_load(
++                        lds_acc_base_i32,
++                        idx0 * fx.Int32(4),
++                        Vec.make_type(2, fx.Float32),
++                        fx.Float32,
++                        align=8,
++                    )
++                )
++                if const_expr(STORE):
++                    pk = Vec.from_elements([v2[0], v2[1]], fx.Float32).to(fx.BFloat16)
++                else:
++                    pk = Vec.from_elements(
++                        [v2[0] * weight[mr], v2[1] * weight[mr]], fx.Float32
++                    ).to(fx.BFloat16)
++                out_frag = fx.make_rmem_tensor(2, fx.BFloat16)
++                out_frag.store(pk)
++                out_off = row_base_addr + fx.Int32(s * 64)
++                fx.copy(atomic_bf16x2, out_frag, out_bf16[None, out_off])
++
++
++def _gemm2_body_a16w4(
++    lds_raw_ptr,
++    arg_a,
++    arg_bq,
++    arg_bscale,
++    arg_eids,
++    arg_stids,
++    arg_sweights,
++    arg_out,
++    bx_i32,
++    lane,
++    wave,
++    i32_M,
++    *,
++    BM,
++    TILE_N,
++    TILE_K,
++    N_OUT,
++    INTER,
++    NE,
++    b_cache_mod=2,
++    w_dtype="fp4",
++    use_k16=False,
++    TOPK=8,
++    STORE=False,
++):
++    """a16w4/a16wi4/a16w16 stage2 body. K=inter_dim (contraction), N=model_dim (N_OUT).
++
++    A = bf16 stage1 intermediate by SORTED position. W2 = mxfp4/int4/bf16 (see gemm1).
++    Output = bf16 atomic-fadd (routing-weighted) scatter to [tokens, model_dim].
++    """
++    elem_bytes = 2
++    KH_TILE_BYTES = TILE_K * elem_bytes
++    LDS_STRIDE = TILE_K
++    K = INTER
++    K_TILES_TOTAL = K // TILE_K
++    m_repeat = BM // 16
++    k_unroll = KH_TILE_BYTES // 64
++    # 4 waves split the TILE_N tile (matches the atomic-epilog wave-split).
++    _n_per_wave = TILE_N // 4
++    num_acc_n = _n_per_wave // 16
++    k_blocks16 = KH_TILE_BYTES // 16
++    _num_n_blocks = N_OUT // TILE_N
++
++    lane_div_16 = lane // fx.Int32(16)
++    lane_mod_16 = lane % fx.Int32(16)
++
++    m_block_idx = bx_i32 // fx.Int32(_num_n_blocks)
++    n_block_idx = bx_i32 % fx.Int32(_num_n_blocks)
++    e = rocdl.readfirstlane(T.i32, _raw(_global_i32_at(arg_eids, m_block_idx)))
++    m_row = m_block_idx * fx.Int32(BM)  # first sorted row of this m-block
++    by_n = n_block_idx * fx.Int32(TILE_N)
++
++    # ---- B (weight) operand path: layouts + buffer resources + load closures ----
++    # Shared verbatim with gemm1 (see utils.make_b_loader); stage2's N is model_dim and
++    # its K is inter_dim (the contraction).
++    b_loader = make_b_loader(
++        arg_bq,
++        arg_bscale,
++        N_OUT=N_OUT,
++        K=K,
++        NE=NE,
++        e=e,
++        lane_div_16=lane_div_16,
++        lane_mod_16=lane_mod_16,
++        TILE_K=TILE_K,
++        w_dtype=w_dtype,
++        b_cache_mod=b_cache_mod,
++        use_k16=use_k16,
++    )
++
++    # ---- A path (shared with gemm1, see utils.make_a_loader) -------------------
++    # A row = SORTED position m_row + row_local; the whole block (256 threads) stages one
++    # BM x TILE_K tile. stage2 has a single unslotted A region and XOR-swizzles it to
++    # kill LDS bank conflicts.
++    c_k_div4 = (K * elem_bytes) // 4
++    a_loader = make_a_loader(
++        lds_raw_ptr,
++        num_i32=BM * LDS_STRIDE // 2,
++        BM=BM,
++        TILE_K=TILE_K,
++        KH_TILE_BYTES=KH_TILE_BYTES,
++        k_blocks16=k_blocks16,
++        lane_div_16=lane_div_16,
++        lane_mod_16=lane_mod_16,
++        swizzle=True,
++        a_ptr=arg_a,
++        a_num_bytes=fx.Int64(0xFFFFFFFF),
++        a_load_threads=256,
++        row_base_dwords=lambda row_local: (m_row + row_local) * fx.Int32(c_k_div4),
++        dma_cache_mod=b_cache_mod,
++        dma_via_vgpr=use_k16,
++    )
++
++    # ---- N-column addressing (W2 cols of model_dim; wave owns _n_per_wave) ------
++    n_tile_base = wave * fx.Int32(_n_per_wave)
++    cols = [
++        b_loader.col(by_n, n_tile_base, fx.Int32(ni * 16))
++        for ni in range_constexpr(num_acc_n)
++    ]
++
++    # ---- accumulators: accm[mi][ni] f32[4] (layout the atomic epilog expects) --
++    acc_layout = fx.make_layout(4, 1)
++    accm = [
++        [fx.make_rmem_tensor(acc_layout, fx.Float32) for _ in range(num_acc_n)]
++        for _ in range(m_repeat)
++    ]
++    zero4 = Vec.filled(4, 0.0, fx.Float32)
++    for mi in range_constexpr(m_repeat):
++        for ni in range_constexpr(num_acc_n):
++            accm[mi][ni].store(zero4)
++
++    # Arch-gate: gfx950 K=32 (one MFMA/K-step); gfx942 (use_k16) splits each v8bf16 into
++    # two v4bf16 halves -> TWO 16x16x16 MFMAs into the same acc (no 16x16x32 on gfx942).
++    if const_expr(use_k16):
++        mma_atom = fx.make_mma_atom(fx.rocdl.MFMA(16, 16, 16, fx.BFloat16))
++    else:
++        mma_atom = fx.make_mma_atom(fx.rocdl.MFMA(16, 16, 32, fx.BFloat16))
++
++    _mma = functools.partial(_mma_bf16, mma_atom, use_k16)
++
++    for kt in range_constexpr(K_TILES_TOTAL):
++        base_k = fx.Int32(kt * TILE_K)
++        a_loader.store_tile(base_k)
++        b_raw = [b_loader.load_raw(base_k, c) for c in cols]
++        b_sc = [b_loader.load_scale(base_k, c) for c in cols]
++        gpu.barrier()
++        for ni in range_constexpr(num_acc_n):
++            for ku in range_constexpr(k_unroll):
++                bb = b_loader.upconvert(b_raw[ni], ku, b_sc[ni][ku])
++                for mi in range_constexpr(m_repeat):
++                    a8 = a_loader.load(mi, ku)
++                    _mma(accm[mi][ni], a8, bb)
++        gpu.barrier()
++
++    # ---- epilogue: atomic bf16 scatter (routing-weighted). K-loop done, so the A-LDS
++    # region (offset 0) is reused for the epilog's f32 acc staging.
++    gpu.barrier()
++    lds_acc_base_i32 = fx.Int32(fx.ptrtoint(lds_raw_ptr))
++    accm_v = [
++        [accm[i][J].load().ir_value() for J in range(num_acc_n)]
++        for i in range(m_repeat)
++    ]
++    _atomic_bf16_epilog(
++        lds_acc_base_i32,
++        accm_v,
++        arg_out,
++        arg_stids,
++        arg_sweights,
++        m_row,
++        n_block_idx,
++        wave,
++        lane,
++        i32_M,
++        BM,
++        N_OUT,
++        TILE_N,
++        TOPK,
++        STORE,
++    )
++
++
++def gemm2_a16w4_grid(BM, *, N_OUT, TILE_N, max_m_blocks, persist=False):
++    """Flattened launch grid for a16w4 gemm2.
++
++    Non-persistent (default): one CTA per (m-block x n-block) tile over padded
++    ``max_m_blocks``. Persistent: cap to ``min(total_work, NUM_CU)`` CTAs (only when
++    padded work > ``NUM_CU*4``); each CTA loops over its real work-tiles.
++    """
++    total_work = int(max_m_blocks) * (N_OUT // TILE_N)
++    if persist and total_work > NUM_CU * 4:
++        return min(total_work, NUM_CU)
++    return total_work
++
++
++@functools.cache
++def compile_gemm2_a16w4_port(
++    BM=32,
++    *,
++    NE,
++    N_OUT,
++    D_INTER,
++    TILE_N=256,
++    TILE_K=256,
++    xcd_swizzle=1,
++    b_cache_mod=2,
++    waves_per_eu=None,
++    w_dtype="fp4",
++    persist=False,
++    use_k16,
++    TOPK=8,
++    STORE=False,
++):
++    """a16w4/a16wi4/a16w16 (bf16 intermediate A x mxfp4/int4/bf16 W2) stage2 builder.
++
++    N_OUT = model_dim (down-proj output). D_INTER = inter_dim (contraction). Output
++    bf16 [tokens, model_dim] via atomic (routing-weighted) scatter.
++
++    ``xcd_swizzle`` (>0) bijectively round-robins the launch index across the 8 XCDs to
++    balance per-XCD/HBM traffic (gemm2 is HBM-bound), + optional M-group swizzle for
++    per-XCD L2 locality (group = xcd_swizzle m-blocks).
++    """
++    assert w_dtype in (
++        "fp4",
++        "int4",
++        "bf16",
++    ), f"w_dtype must be 'mxfp4', 'int4' or 'bf16', got {w_dtype!r}"
++    # Arch-gate K=16 (gfx942) vs K=32 (gfx950); resolved by the caller and passed in.
++    _use_k16 = use_k16
++    _K = D_INTER
++    assert _K % TILE_K == 0, f"D_INTER (K) must be a multiple of {TILE_K}, got {_K}"
++    assert (
++        N_OUT % TILE_N == 0
++    ), f"model_dim (N_OUT) must be a multiple of {TILE_N}, got {N_OUT}"
++    # 4 waves split TILE_N (TILE_N//4 cols each) -> num_acc_n = (TILE_N//4)//16.
++    # num_acc_n==0 makes every accumulate/store loop empty -> silent all-zero
++    # output that times fast (e.g. TILE_N=32). Require TILE_N >= 64.
++    assert (
++        TILE_N // 4
++    ) >= 16, f"TILE_N//4 must be >= 16 (num_acc_n>=1), got TILE_N={TILE_N}"
++    assert BM % 16 == 0, f"BM must be a multiple of 16, got {BM}"
++    _num_n_blocks = N_OUT // TILE_N
++    KH_TILE_BYTES = TILE_K * 2
++
++    # LDS: A tile (BM x TILE_K bf16) then f32 accumulator region (BM x TILE_N f32).
++    _a_bytes = BM * KH_TILE_BYTES
++    _acc_bytes = BM * TILE_N * 4  # f32 accumulator region
++    _lds_bytes = _a_bytes + _acc_bytes
++
++    _wd_tag = "" if w_dtype == "fp4" else f"_{w_dtype}"
++    _name = f"gemm2_a16w4{_wd_tag}_port_ne{NE}_h{N_OUT}_i{_K}_bm{BM}_tn{TILE_N}"
++    if b_cache_mod != 2:
++        _name += f"_bcm{b_cache_mod}"
++    if xcd_swizzle > 0:
++        _name += f"_xcd{xcd_swizzle}"
++    if waves_per_eu:
++        _name += f"_w{waves_per_eu}"
++    if persist:
++        _name += "_persist"
++    if STORE:
++        _name += f"_store{TOPK}"
++
++    @fx.struct
++    class SharedStorage:
++        raw: fx.Array[fx.Uint8, _lds_bytes, 16]
++
++    @flyc.kernel(name=_name, known_block_size=[256, 1, 1])
++    def gemm2_kernel(
++        arg_a: fx.Int64,
++        arg_bq: fx.Int64,
++        arg_bscale: fx.Int64,
++        arg_eids: fx.Int64,
++        arg_cumsum: fx.Int64,
++        arg_stids: fx.Int64,
++        arg_sweights: fx.Int64,
++        i32_M: fx.Int32,
++        i32_max_m_blocks: fx.Int32,
++        arg_out: fx.Int64,
++    ):
++        lds_raw_ptr = fx.SharedAllocator().allocate(SharedStorage).peek().raw.ptr
++        tx_i32 = fx.Int32(gpu.thread_id("x"))
++        bx_i32 = fx.Int32(gpu.block_id("x"))
++        lane = tx_i32 % fx.Int32(64)
++        wave = rocdl.readfirstlane(T.i32, tx_i32 // fx.Int32(64))
++        cumsum0 = _global_i32_at(arg_cumsum, fx.Int32(0))
++        total_m_blocks = cumsum0 // fx.Int32(BM)
++        bound = total_m_blocks * fx.Int32(_num_n_blocks)
++
++        # Bijective XCD round-robin over valid tiles [0, bound) to balance per-XCD/HBM
++        # traffic; xcd_swizzle>0 also M-group-swizzles for per-XCD L2 locality.
++        _NXCD = 8
++        _xq = _udiv(bound, _NXCD)
++        _xr = _umod(bound, _NXCD)
++        _SW = xcd_swizzle
++
++        def _xcd_np(pid):
++            xc = _umod(pid, _NXCD)
++            wgid = (
++                xc * _xq
++                + fx.Int32(arith.minsi(_raw(xc), _raw(_xr)))
++                + _udiv(pid, _NXCD)
++            )
++            if const_expr(_SW <= 0):
++                return wgid
++            _ng = fx.Int32(_SW * _num_n_blocks)
++            group_id = wgid // _ng
++            first_pid_m = group_id * fx.Int32(_SW)
++            remaining_m = total_m_blocks - first_pid_m
++            group_size_m = fx.Int32(arith.minsi(_raw(remaining_m), _raw(fx.Int32(_SW))))
++            wig = wgid % _ng
++            m_block = first_pid_m + (wig % group_size_m)
++            n_block = wig // group_size_m
++            return m_block * fx.Int32(_num_n_blocks) + n_block
++
++        def _run_tile(tile):
++            _gemm2_body_a16w4(
++                lds_raw_ptr,
++                arg_a,
++                arg_bq,
++                arg_bscale,
++                arg_eids,
++                arg_stids,
++                arg_sweights,
++                arg_out,
++                tile,
++                lane,
++                wave,
++                i32_M,
++                BM=BM,
++                TILE_N=TILE_N,
++                TILE_K=TILE_K,
++                N_OUT=N_OUT,
++                INTER=_K,
++                NE=NE,
++                b_cache_mod=b_cache_mod,
++                w_dtype=w_dtype,
++                use_k16=_use_k16,
++                TOPK=TOPK,
++                STORE=STORE,
++            )
++
++        if const_expr(persist):
++            # Persistent CU-limited grid (~NUM_CU CTAs): each CTA does tile bx_i32 then
++            # strides by grid size over [0, bound); _xcd_np maps every visited index, so
++            # each tile runs once (same mapping as non-persistent). Loop-top barrier
++            # separates the prev tile's epilog LDS from the next tile's A-DMA.
++            grid_nb = fx.Int32(gpu.grid_dim.x)
++            if bx_i32 < bound:
++                _run_tile(_xcd_np(bx_i32))
++            for iv in range(bx_i32 + grid_nb, bound, gpu.grid_dim.x):
++                gpu.barrier()
++                _run_tile(_xcd_np(fx.Int32(iv)))
++        else:
++            if bx_i32 < bound:
++                _run_tile(_xcd_np(bx_i32))
++
++    @flyc.jit
++    def launch_gemm2(
++        arg_a: fx.Int64,
++        arg_bq: fx.Int64,
++        arg_bscale: fx.Int64,
++        arg_eids: fx.Int64,
++        arg_cumsum: fx.Int64,
++        arg_stids: fx.Int64,
++        arg_sweights: fx.Int64,
++        i32_M: fx.Int32,
++        i32_max_m_blocks: fx.Int32,
++        i32_grid: fx.Int32,
++        arg_out: fx.Int64,
++        stream: fx.Stream,
++    ):
++        grid_x = fx.Int64(i32_grid)
++        gemm2_kernel(
++            arg_a,
++            arg_bq,
++            arg_bscale,
++            arg_eids,
++            arg_cumsum,
++            arg_stids,
++            arg_sweights,
++            i32_M,
++            i32_max_m_blocks,
++            arg_out,
++            value_attrs={"rocdl.waves_per_eu": waves_per_eu} if waves_per_eu else None,
++        ).launch(grid=(grid_x, 1, 1), block=(256, 1, 1), stream=stream)
++
++    return launch_gemm2
++
++
++def gemm2_store(*, inter_sorted_bf16, w2_u8, w2_scale_u8, sorted_expert_ids, cumsum_tensor,
++                sorted_ids, flat_out, n_tokens, NE, D_HIDDEN, D_INTER, topk, tile_m=32,
++                tile_n=256, tile_k=128, b_nt=2, xcd_swizzle=1, waves_per_eu=None,
++                persist=False, store=True, sorted_weights=None, stream=None):
++    """Stage 2 with the STORE epilog: flat_out is [n_tokens*topk, D_HIDDEN] bf16, rows of
++    non-local routes are left untouched (the Muse finalize does not read them)."""
++    import torch
++    from aiter.ops.flydsl.kernels.moe_2stage_a16wmix import _run_compiled
++    launch = compile_gemm2_a16w4_port(
++        BM=tile_m, NE=NE, N_OUT=D_HIDDEN, D_INTER=D_INTER, TILE_N=tile_n, TILE_K=tile_k,
++        b_cache_mod=b_nt, xcd_swizzle=xcd_swizzle, waves_per_eu=waves_per_eu,
++        w_dtype="fp4", persist=persist, use_k16=False, TOPK=topk, STORE=store)
++    max_m_blocks = int(sorted_expert_ids.numel())
++    grid = gemm2_a16w4_grid(tile_m, N_OUT=D_HIDDEN, TILE_N=tile_n,
++                            max_m_blocks=max_m_blocks, persist=persist)
++    sw = sorted_weights if sorted_weights is not None else sorted_ids
++    _run_compiled(launch, inter_sorted_bf16.data_ptr(), w2_u8.data_ptr(), w2_scale_u8.data_ptr(),
++                  sorted_expert_ids.data_ptr(), cumsum_tensor.data_ptr(), sorted_ids.data_ptr(),
++                  sw.data_ptr(), int(n_tokens), max_m_blocks, int(grid), flat_out.data_ptr(),
++                  torch.cuda.current_stream() if stream is None else stream)
++    return flat_out
+-- 
+2.34.1
