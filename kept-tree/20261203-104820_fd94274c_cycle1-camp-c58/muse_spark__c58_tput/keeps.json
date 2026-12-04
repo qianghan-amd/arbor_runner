@@ -1,0 +1,25 @@
+{
+  "kept": {
+    "workspace": "4e2778304f29d77ec632795d0fcff064d278f5a5",
+    "trees": {},
+    "iteration": 11,
+    "verdict": "carried",
+    "label": "iteration 12's start",
+    "container": "4243e1baaa5309f510949b88f3dff114fe28e2ab56c4747b69e4636784d6ef4c",
+    "ts": 1796354773.954508
+  },
+  "keeps": 0,
+  "bars": {
+    "baseline": 55900.73627,
+    "baseline_secondary": null,
+    "best_metric": 55900.73627,
+    "best_secondary": null,
+    "guard_ref": {},
+    "iteration": 12,
+    "metric_direction": "max",
+    "metric_name": "total_throughput",
+    "request_ref": {},
+    "tier": "config"
+  },
+  "ledger": []
+}

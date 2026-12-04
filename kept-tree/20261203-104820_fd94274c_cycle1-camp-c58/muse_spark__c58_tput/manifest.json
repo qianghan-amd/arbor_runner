@@ -1,0 +1,67 @@
+{
+  "run": {
+    "run_id": "20261203-104820_fd94274c_cycle1-camp-c58",
+    "cell": "muse_spark__c58_tput",
+    "mode": "campaign",
+    "arbor_commit": "fd94274ce2c0c2f0738aa52e759173a27c027d83",
+    "arbor_repo": "AMD-AGI/Arbor",
+    "ci_run": null,
+    "record_epoch": "muse_spark__c58_tput__custom_a23f2d94",
+    "image": "lmsysorg/sglang-rocm:muse-spark-open-mi355-1106",
+    "image_digest": "sha256:d231181df079a5b271a0459d024492c84a36caf8cb26ee019abad29e17eea4d2",
+    "model": "muse_spark",
+    "target": "c58_tput",
+    "nodes": [
+      "crsuse2-m2m-v3-128"
+    ],
+    "campaign_minutes": 1440,
+    "base_commit": "9578cb1c63bbe3f92aa96467a406947403c24f37",
+    "kept_head": "9391641c7b8c3f6bb337ccbc511eecfc78e5294c",
+    "root_tree": "9ef4c9755f12fd9dd2952baa3b7898cae28117ee",
+    "exported_at": "2026-12-04T04:04:09Z"
+  },
+  "files": {
+    "README.md": {
+      "sha256": "2f67ad03179197322d3fac67602a535f28aa8a4101272805134c65a67e7130c5",
+      "bytes": 1425
+    },
+    "checkpoint.json": {
+      "sha256": "b38c386bfeb00990d2f3af106f70ee7b742a5ff90cffcd1d4ff316da88583322",
+      "bytes": 1407
+    },
+    "keeps.json": {
+      "sha256": "98aa507b32ea8c7a19ec112c96e9018133694a35be12e27b18dba92503de138c",
+      "bytes": 619
+    },
+    "record.json": {
+      "sha256": "ab7d489d3e64046032600d089160dde79db847e74d9df0412e110ef281dc099c",
+      "bytes": 5958
+    },
+    "results.json": {
+      "sha256": "e03da857beaec1a645eee7caf4ba56383872f5c51e199fa8638ab663074a0299",
+      "bytes": 2806
+    },
+    "run.json": {
+      "sha256": "23a0ba956f1fe1cd00b794524dc4a8293ba57c8bcb4ee806c983d49688418c86",
+      "bytes": 782
+    }
+  },
+  "notes": {
+    "dropped": {
+      "history/history.bundle": "11321276 bytes > 2097152"
+    },
+    "redacted": {
+      "tree.patch": 2
+    },
+    "patch_sections_dropped": [
+      "scratch:eval/.rocprofv3/39761-39764-counter_values.dat",
+      "scratch:eval/.rocprofv3/40084-40091-counter_values.dat",
+      "scratch:eval/.rocprofv3/40170-40172-counter_values.dat"
+    ],
+    "no_keeps": "the campaign kept nothing (keeps 0): the kept tree is the image's tree with the record's launch; the checkpoint's patch/config are a not-kept state and are not saved"
+  },
+  "caps": {
+    "file": 2097152,
+    "run": 20971520
+  }
+}
