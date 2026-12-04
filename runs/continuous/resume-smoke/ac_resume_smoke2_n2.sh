@@ -34,7 +34,7 @@ while :; do
     sleep 60
     if ! kill -0 $RUNNER 2>/dev/null; then why="the runner ended before a kill (state $(cat $d/state))"; break; fi
     if grep -q '^\[arbor\] KEEP: ' $d/logs/campaign.log 2>/dev/null; then
-        k=$(grep -a -B200 '^\[arbor\] KEEP: ' $d/logs/campaign.log | grep -a '=== Iteration' | tail -1 | grep -o '[0-9]\+')
+        k=$(awk '/=== Iteration/ {it = $0} /^\[arbor\] KEEP: / {print it; exit}' $d/logs/campaign.log | grep -o '[0-9]\+')   # the first KEEP's iteration (smoke 2: a -B200 window missed it, the KEEP came 352 lines after its header)
         l=$(cat $d/sessions/full/checkpoints/LATEST 2>/dev/null | grep -o '[0-9]\+' | sed 's/^0*//')
         [ -n "$k" ] && [ -n "$l" ] && [ "$l" -ge "$k" ] && { why="first KEEP (iteration $k), checkpoint $l written"; break; }
     fi
