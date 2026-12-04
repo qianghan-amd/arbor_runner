@@ -488,3 +488,25 @@ def test_two_kept_trees_and_the_record_launch(tmp_path):
     import pytest
     with pytest.raises(SystemExit, match="different roots"):
         submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+
+
+def test_kept_env_skip_keeps_a_tuning_at_the_campaigns_point(tmp_path):
+    # Muse Spark c6 cycle 1 (2026-12-04): ROCM_QUICK_REDUCE_QUANTIZATION=NONE over the image's INT8 looked like an added
+    # switch (the record has no image env); kept_env_skip leaves it at the c6 point
+    rec = {"epoch_id": "e1", "host": {"server_flags": "--ci", "server_env": {"A": "1"}}}
+    d = tmp_path / "k"
+    d.mkdir()
+    (d / "kept_arbor_config.json").write_text(json.dumps({"server_flags": "--tuned", "server_env": {
+        "A": "1", "SW": "on", "ROCM_QUICK_REDUCE_QUANTIZATION": "NONE", "GPU_COUNT": "8"}}))
+    (d / "record.json").write_text(json.dumps({"host": {"server_env": {"A": "1"}}}))
+    launch = submit_ab_test.record_launch(rec, [str(d)], ["ROCM_QUICK_REDUCE_QUANTIZATION"])
+    assert launch["server_env"] == {"A": "1", "SW": "on"} and launch["server_flags"] == "--ci"
+    assert launch["_kept_launch"]["switches_added"] == ["SW"]
+    assert launch["_kept_launch"]["skipped"] == ["ROCM_QUICK_REDUCE_QUANTIZATION"]
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    import pytest
+    req = {"commit": sha, "mode": "after", "targets": [{"model": "dsv41flash", "target": "c1_p90", "kept_tree": str(d),
+                                                         "kept_env_skip": ["X"]}]}
+    with pytest.raises(SystemExit, match="kept_env_skip"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)

@@ -1,0 +1,28 @@
+# arbor-continuous cycle 1 phase 2 (Qiang 2026-12-03; staged 2026-12-04): AFTER curve, TP8 points (same node as their BEFORE)
+# Kept tree: c6 campaign run 20261203-103811 (7 KEEPs, checkpoint 0017; kept-trees cf4bdc9); the c58 campaign kept
+# nothing, so the merged tree is the c6 tree. kept_launch own at c6 only; every other point runs its CI launch with
+# the c6 code; ROCM_QUICK_REDUCE_QUANTIZATION=NONE (c6 KEEP 7, a neutral tuning over the image's INT8) stays at c6.
+commit: fd94274ce2c0c2f0738aa52e759173a27c027d83
+mode: after
+gsm8k: false
+targets:
+- model: muse_spark
+  target: c6_p90
+  record: runs/requests/continuous/muse_spark-c6_p90.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: runs/continuous/cycle1/kept-c6
+- model: muse_spark
+  target: c10_p90
+  record: runs/requests/continuous/muse_spark-c10_p90.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: runs/continuous/cycle1/kept-c6
+  kept_launch: record
+  kept_env_skip: [ROCM_QUICK_REDUCE_QUANTIZATION]
+- model: muse_spark
+  target: c28_tp8_tput
+  record: runs/requests/continuous/muse_spark-c28_tp8_tput.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+  kept_tree: runs/continuous/cycle1/kept-c6
+  kept_launch: record
+  kept_env_skip: [ROCM_QUICK_REDUCE_QUANTIZATION]
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}

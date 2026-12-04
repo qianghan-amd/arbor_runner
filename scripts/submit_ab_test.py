@@ -186,11 +186,14 @@ def stage_kept(src, dst):
 NOT_SWITCHES = {"HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES", "GPU_COUNT", "DURATION"}
 
 
-def record_launch(record, trees):
+def record_launch(record, trees, skip=()):
     """kept_launch: record (arbor-continuous, 2026-12-03): a point other than the campaign's runs its own CI launch
     (flags and env of the record), plus the env switches the kept trees' launches added over their campaign's own
     record (a kept code path that an env key turns on, e.g. SGLANG_AMD_MONO_MUSE_DEFER_K1). A tuned value of a key the
-    campaign's record already had stays with that campaign's point. Needs each tree's record.json (export_kept_tree.py)."""
+    campaign's record already had stays with that campaign's point. Needs each tree's record.json (export_kept_tree.py).
+    skip (the target's kept_env_skip): added keys that are a tuning, not a switch, and stay at the campaign's point. The
+    record does not hold the image's own env: Muse Spark c6 cycle 1 kept ROCM_QUICK_REDUCE_QUANTIZATION=NONE over the
+    image's INT8, which looks like an added key (2026-12-04)."""
     base = json.loads((Path(trees[0]) / "kept_arbor_config.json").read_text(encoding="utf-8"))
     env = {k: str(v) for k, v in (record["host"].get("server_env") or {}).items()}
     added = {}
@@ -201,8 +204,11 @@ def record_launch(record, trees):
         own = (json.loads(rec_p.read_text(encoding="utf-8"))["host"].get("server_env") or {})
         kept_env = json.loads((Path(d) / "kept_arbor_config.json").read_text(encoding="utf-8")).get("server_env") or {}
         added.update({k: str(v) for k, v in kept_env.items() if k not in own and k not in NOT_SWITCHES})
+    skipped = sorted(k for k in added if k in skip)
+    added = {k: v for k, v in added.items() if k not in skip}
     return {**base, "server_flags": record["host"].get("server_flags") or "", "server_env": {**env, **added},
-            "_kept_launch": {"from": "record", "record": record.get("epoch_id"), "switches_added": sorted(added)}}
+            "_kept_launch": {"from": "record", "record": record.get("epoch_id"), "switches_added": sorted(added),
+                             "skipped": skipped}}
 
 
 def kept_trees(d):
@@ -268,6 +274,10 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                 why += kept_tree_problems(k, r, mode)
             if t.get("kept_launch", "own") not in ("own", "record"):
                 why.append(f"kept_launch: own (the first kept tree's launch) or record, not {t['kept_launch']!r}")
+            skip = t.get("kept_env_skip")
+            if skip is not None and (t.get("kept_launch", "own") != "record" or not isinstance(skip, list)
+                                     or not all(isinstance(k, str) for k in skip)):
+                why.append("kept_env_skip: a list of env keys, with kept_launch: record only")
             roots = {json.loads((Path(k) / "run.json").read_text(encoding="utf-8")).get("base_commit")
                      for k in kept_list(t) if (Path(k) / "run.json").is_file()}
             if len(roots) > 1:
@@ -314,7 +324,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
             for i, extra in enumerate(trees[1:], 1):   # merged on top of the first, file by file (merge_apply.py)
                 stage_kept(extra, cdir / "kept" / "extra" / str(i))
             if t.get("kept_launch", "own") == "record":
-                write(cdir / "kept" / "kept_arbor_config.json", json.dumps(record_launch(r, trees), indent=2) + "\n")
+                write(cdir / "kept" / "kept_arbor_config.json", json.dumps(record_launch(r, trees, t.get("kept_env_skip") or ()), indent=2) + "\n")
         # the exact record this cell runs from (a stored baseline, or a CI draft not stored anywhere): the report reads it
         write(cdir / "baseline_record.json", json.dumps(r, indent=2) + "\n")
         write(cdir / "arbor_config.json", json.dumps(render.arbor_config(r, run_id, commit, rcdir, container, minutes,
