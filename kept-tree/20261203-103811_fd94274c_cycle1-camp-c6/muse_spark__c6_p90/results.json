@@ -1,0 +1,29 @@
+{
+  "campaign_exit": {
+    "schema": "arbor.exit/1",
+    "reason": "aborted",
+    "code": 0,
+    "outcome": "broken",
+    "resumable": false,
+    "iteration": 20,
+    "keeps": 7,
+    "map": {
+      "open": 3,
+      "pending": 0,
+      "closed": 30,
+      "exhausted": false,
+      "round": 1,
+      "phase": "active"
+    },
+    "deadline": "2026-12-04T14:17:17Z",
+    "ts": "2026-12-04T06:33:46Z",
+    "detail": "3 consecutive not-measured iterations \u2014 the harness is broken, not the campaign. Last: Arbor's own code raised before iteration 20's verdict: RuntimeError: git status failed (exit 1): Error response from daemon: No such container: ab_20261203-103811_muse_spark_c6_p90 The last traceback: ``` Traceback (most recent call last): File \"/shared_nfs/qiangh/arbor_ab/runs/20261203-103811_fd94274c_cycle1-camp-c6/muse_spark__c6_p90/arbor/arbor/driver.py\", line 758, in _run_pass result = runner(s.config_pat",
+    "cause": "harness_error",
+    "by": "harness",
+    "clearable": true,
+    "arbor": {
+      "version": "0.11.0.dev0",
+      "commit": "3d9f6fc44ceb12437296065103d5e034562ee19b"
+    }
+  }
+}

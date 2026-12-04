@@ -1,0 +1,21 @@
+{
+  "run_id": "20261203-103811_fd94274c_cycle1-camp-c6",
+  "cell": "muse_spark__c6_p90",
+  "mode": "campaign",
+  "arbor_commit": "fd94274ce2c0c2f0738aa52e759173a27c027d83",
+  "arbor_repo": "AMD-AGI/Arbor",
+  "ci_run": null,
+  "record_epoch": "muse_spark__c6_p90__custom_627346b6",
+  "image": "lmsysorg/sglang-rocm:muse-spark-open-mi355-1106",
+  "image_digest": "sha256:d231181df079a5b271a0459d024492c84a36caf8cb26ee019abad29e17eea4d2",
+  "model": "muse_spark",
+  "target": "c6_p90",
+  "nodes": [
+    "crsuse2-m2m-v3-207"
+  ],
+  "campaign_minutes": 1440,
+  "base_commit": "9578cb1c63bbe3f92aa96467a406947403c24f37",
+  "kept_head": "8c613cdf8fcd55faae446669c82bcd29ada05653",
+  "root_tree": "9ef4c9755f12fd9dd2952baa3b7898cae28117ee",
+  "exported_at": "2026-12-04T06:48:42Z"
+}

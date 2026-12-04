@@ -1,0 +1,32 @@
+{
+  "server_env": {
+    "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+    "DCP_SIZE": "1",
+    "DP_ATTENTION": "false",
+    "EP_SIZE": "8",
+    "FRAMEWORK": "sglang",
+    "GPU_COUNT": "8",
+    "HF_HUB_CACHE": "/hf-hub",
+    "HF_HUB_OFFLINE": "1",
+    "IMAGE": "lmsysorg/sglang-rocm:muse-spark-open-mi355-1106",
+    "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+    "KV_OFFLOADING": "none",
+    "MODEL_PREFIX": "musespark",
+    "MUSE_MOE_BACKEND": "flydsl",
+    "PCP_SIZE": "1",
+    "PP_SIZE": "1",
+    "PRECISION": "fp4",
+    "PYTHONNOUSERSITE": "1",
+    "ROCM_QUICK_REDUCE_QUANTIZATION": "NONE",
+    "SGLANG_SIMULATE_ACC_LEN": "4.05",
+    "SGLANG_SIMULATE_ACC_METHOD": "match-expected",
+    "SGLANG_SIMULATE_ACC_TOKEN_MODE": "real-draft-token",
+    "SGLANG_TIMEOUT_KEEP_ALIVE": "900",
+    "SGLANG_USE_AITER": "1",
+    "SGLANG_USE_AITER_UNIFIED_ATTN": "1",
+    "SGLANG_WARMUP_TIMEOUT": "1800",
+    "SPEC_DECODING": "draft_model",
+    "TP": "8"
+  },
+  "server_flags": "--tensor-parallel-size 8 --expert-parallel-size 8 --revision c7bc74fd64371315a091bc15f9723882eead0dc1 --attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 6 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics --prefill-decode-interval 0 --scheduler-recv-interval 1 --tokenizer-worker-num 4 --swa-full-tokens-ratio 0.2 --speculative-draft-window-size 2048 --random-seed 42 --monokernel-backend amd --cuda-graph-max-bs-decode 6 --stream-interval 50 --cuda-graph-backend-prefill breakable --cuda-graph-max-bs-prefill 1792"
+}
