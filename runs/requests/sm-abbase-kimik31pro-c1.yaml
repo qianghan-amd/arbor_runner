@@ -1,0 +1,12 @@
+# Smoke for abbase-kimik31pro-c1 (task step 2, 2026-12-04): mode smoke = fetch (image pull by digest), prepare, one
+# 600-s AgentX bench on the same record (TP8 x DCP1, real block rejection, released DSpark e4e6e626), metric parsed;
+# no campaign, no GSM8K. Hold 374644 node1 v3-036 (ctrl-dir step).
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: smoke
+gsm8k: false
+targets:
+- model: kimik31pro
+  target: c1_p90
+  record: runs/requests/abbase-kimik31pro-c1.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--moonshotai--Kimi-K3.1-Pro/snapshots/d9e99b0792a5e93b78ea9bea62a68167e36ddd9e
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}

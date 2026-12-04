@@ -1,0 +1,20 @@
+# abbase-kimik31pro-c1 (Qiang 2026-12-04 20:23Z via master, decisions 1a 2a 3A 4a 5a): Kimi K3.1 Pro Arbor-AB 24 h baseline,
+# mode full (before 3600 s, 1440-min Arbor campaign, after 3600 s), as abbase-musespark-c16/c1. Runs inside hold 374644 node1 v3-036
+# (ctrl-dir step): staged with --stage-only.
+# Recipe: InferenceX 1f8cf90a7 (#5119) kimik3.1/vllm/mi355x-fp4-mtp/agentic.yaml, override_gpu_kv_c1 (TP8 x DCP1, GPU KV, 7 draft tokens); pinned copy in
+# runs/kimi-abbase/infx-1f8cf90a/. CI run of record 45074514221 reused its PR's results; the agentic jobs that ran
+# this recipe are Run Sweep 44640765021 (head 2bf834d5d3, same recipe file; job logs: model d9e99b07, corpus
+# cc-traces-weka-062126 @ 23f152f6). Record = run_from_ci.py draft of 44640765021 with REAL acceptance (block rejection,
+# no synthetic length: decision 4a) and draft_rev = the pinned e4e6e626; see the record's provenance.
+commit: 619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d
+mode: full
+campaign_minutes: 1440
+gsm8k: false              # GSM8K runs after, on the kept tree and the pristine recipe (separate accept runs)
+agent_model: claude-opus-5-5   # pinned (Qiang's arbor-continuous choice); the Muse baselines ran the CLI default
+ci_run: '44640765021'
+targets:
+- model: kimik31pro
+  target: c1_p90
+  record: runs/requests/abbase-kimik31pro-c1.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--moonshotai--Kimi-K3.1-Pro/snapshots/d9e99b0792a5e93b78ea9bea62a68167e36ddd9e
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}   # runs inside a hyperloom hold; only the wall-time check uses this
