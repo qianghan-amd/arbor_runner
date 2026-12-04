@@ -43,8 +43,11 @@ SECRETS = [re.compile(p) for p in (
     r"AKIA[0-9A-Z]{16}", r"hf_[A-Za-z0-9]{30,}", r"xox[baprs]-[A-Za-z0-9\-]{10,}",
     # key = "value": quoted values only. Unquoted, it took code for a credential and broke Muse Spark c16's patch
     # (`token = _bucket_token(bucket)`, `req_to_token = self.req_to_token_pool...`, 2026-12-02)
+    # A lowercase snake_case name or module path is not a credential: `"rmsnorm_scale_shift_per_token":
+    # "norm.rmsnorm_scale_shift_triton"` was redacted on a context line of Muse Spark c6 cycle 1's patch, which then
+    # would not apply (2026-12-04). A random 16+ character key is lowercase letters and _ . only with odds about 1e-6.
     r"(?i)((?:api[_-]?key|subscription[_-]?key|token|secret|password|passwd|authorization)[\"']?\s*[:=]\s*[\"'])"
-    r"(?!dummy|<REDACTED>)[A-Za-z0-9+/_\-.]{16,}(?=[\"'])")]
+    r"(?!dummy|<REDACTED>)(?-i:(?![a-z]*[_.][a-z_.]*[\"']))[A-Za-z0-9+/_\-.]{16,}(?=[\"'])")]
 
 # runs on the login node: reads the cell's latest Arbor checkpoint and result files; prints one JSON document
 COLLECT = r'''
@@ -219,7 +222,9 @@ def build(run_dir, cell, got, rc):
     # tree.patch first, then the other trees' patches: they are the kept tree
     for name in sorted(files, key=lambda n: (not n.startswith("tree.patch"), not n.startswith("trees/"), n)):
         data = files[name]
-        if len(data) > MAX_FILE:
+        # the kept tree's own patches are capped by the run cap only: the per-file cap dropped Muse Spark c6 cycle 1's
+        # tree.patch.gz (2.6 MB: the diff from the shallow root 9578cb1 carries the image's own delta, 2026-12-04)
+        if len(data) > MAX_FILE and not (name.startswith("tree.patch") or name.startswith("trees/")):
             notes["dropped"][name] = f"{len(data)} bytes > {MAX_FILE}"
             continue
         if total + len(data) > MAX_RUN:

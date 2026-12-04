@@ -46,6 +46,13 @@ def test_scrub_replaces_credential_shaped_strings():
     assert n == 3 and "sk-ant-bbbb" not in t and "zzzz" not in t and "ghp_cccc" not in t and "api_key=dummy" in t
 
 
+def test_scrub_leaves_a_module_path_alone():
+    # Muse Spark c6 cycle 1 (2026-12-04): a context line was redacted, and the patch would not apply
+    line = '     "rmsnorm_scale_shift_per_token": "norm.rmsnorm_scale_shift_triton",'
+    assert ekt.scrub(line) == (line, 0)
+    assert ekt.scrub('"api_token": "aB3dE5gH7jK9mN1pQ"')[1] == 1
+
+
 def test_build_writes_the_rebuild_set_with_a_manifest():
     files = ekt.build(None, "c", got(), RC)
     for name in ("tree.patch", "kept_arbor_config.json", "outside.json", "checkpoint.json", "keeps.json", "run.json",
@@ -67,6 +74,18 @@ def test_caps_drop_big_files_and_keep_the_patch_first(monkeypatch):
     files = ekt.build(None, "c", got(extra={"history/history.bundle": b"B" * 1000}), RC)
     man = json.loads(files["manifest.json"])
     assert "history.bundle" not in files and "history.bundle" in man["notes"]["dropped"] and "tree.patch" in files
+
+
+def test_the_kept_patch_is_not_dropped_by_the_file_cap(monkeypatch):
+    # Muse Spark c6 cycle 1 (2026-12-04): tree.patch.gz 2.6 MB > MAX_FILE 2 MB was dropped; only the run cap holds it
+    monkeypatch.setattr(ekt, "MAX_FILE", 50)
+    files = ekt.build(None, "c", got(extra={"history/history.bundle": b"B" * 1000}), RC)
+    man = json.loads(files["manifest.json"])
+    assert len(files["tree.patch"]) > 50 and "tree.patch" not in man["notes"]["dropped"]
+    assert "history.bundle" in man["notes"]["dropped"]
+    monkeypatch.setattr(ekt, "MAX_RUN", 50)
+    man = json.loads(ekt.build(None, "c", got(), RC)["manifest.json"])
+    assert man["notes"]["dropped"]["tree.patch"] == "run cap 50 reached"
 
 
 def test_append_only_and_complete(tmp_path):
