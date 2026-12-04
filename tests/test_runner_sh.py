@@ -453,3 +453,30 @@ def test_apply_kept_merges_a_second_kept_tree_and_writes_the_launch_last(tmp_pat
     assert '"--x"' in (ws / "arbor" / "config.json").read_text()
     assert [r["result"] for r in json.loads((cell / "kept" / "extra" / "1" / "merge.json").read_text())["files"]] == [
         "applied", "conflict"]
+
+
+def test_apply_kept_removes_untracked_rename_targets(tmp_path):
+    # Muse Spark c6 cycle 1 (2026-12-04): the root -> image delta renames two files; the image has them untracked at the
+    # new path, and git apply refused ("already exists in working directory"): rename/copy targets count as created
+    ws = tmp_path / "ws"
+    (ws / "old").mkdir(parents=True)
+    g = ["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run(g[:3] + ["init", "-q"], check=True)
+    (ws / "old" / "num.py").write_bytes(b"N = 1\n")
+    subprocess.run(g + ["add", "-A"], check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "root"], check=True)
+    root = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    (ws / "num.py").write_bytes(b"N = 1\n")   # untracked at the rename's target, as in the image
+    patch = "diff --git a/old/num.py b/num.py\nsimilarity index 100%\nrename from old/num.py\nrename to num.py\n"
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    body = (stubs + func("apply_kept_trees") + "\n" + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+            f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
+            "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
+            f"echo '{{\"run_id\": \"r\", \"base_commit\": \"{root}\"}}' > $CELL_DIR/kept/run.json\n"
+            "apply_kept; echo rc=$?\n")
+    p, _, log = run(tmp_path, body)
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert (ws / "num.py").read_text() == "N = 1\n" and not (ws / "old" / "num.py").exists()
+    assert "1 untracked file(s) the patch creates were removed" in p.stdout

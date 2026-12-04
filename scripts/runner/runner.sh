@@ -415,8 +415,10 @@ apply_kept() {
             || { log "kept: the campaign's root commit $base is not in the image's framework repo"; return 1; }
     fi
     # Files the patch creates that the image has untracked (Muse Spark: 15 hipified sources the image's build wrote,
-    # which Arbor's commits picked up): the patch writes them; tracked files are never removed here
-    awk '/^diff --git /{p=$4; sub(/^b\//, "", p)} /^new file mode/{print p}' "$CELL_DIR/kept/tree.patch" > "$CELL_DIR/kept/new_files.txt"
+    # which Arbor's commits picked up): the patch writes them; tracked files are never removed here. Renamed and copied
+    # targets too (Muse Spark c6 cycle 1, 2026-12-04: two renames in the root -> image delta, "already exists")
+    awk '/^diff --git /{p=$4; sub(/^b\//, "", p)} /^new file mode/{print p} /^(rename|copy) to /{print substr($0, index($0, " to ") + 4)}' \
+        "$CELL_DIR/kept/tree.patch" > "$CELL_DIR/kept/new_files.txt"
     in_c "cd '$WORKSPACE_ROOT' && n=0 && while IFS= read -r f; do if [ -e \"\$f\" ] && ! git ls-files --error-unmatch -- \"\$f\" >/dev/null 2>&1; then rm -f -- \"\$f\" && n=\$((n + 1)); fi; done < '$k/new_files.txt' && echo \"kept: \$n untracked file(s) the patch creates were removed first\"" \
         | sed 's/^/[runner] /'
     in_c "cd '$WORKSPACE_ROOT' && git apply --check '$k/tree.patch'" \
