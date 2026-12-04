@@ -529,3 +529,54 @@ def test_apply_kept_merges_a_second_kept_tree_and_writes_the_launch_last(tmp_pat
     assert '"--x"' in (ws / "arbor" / "config.json").read_text()
     assert [r["result"] for r in json.loads((cell / "kept" / "extra" / "1" / "merge.json").read_text())["files"]] == [
         "applied", "conflict"]
+
+
+def test_restore_session_puts_the_workspace_at_the_checkpoints_root_first(tmp_path):
+    # resume smoke 2026-12-04: `arbor restore` refused a new container ("the workspace is not at its root (HEAD
+    # c722c0a16098, root 9578cb1c63bb, with uncommitted changes)"): a fresh image tree is at the image's commit with
+    # edits; Arbor's root is the repository's first commit. restore_session resets to the checkpoint's root first.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = lambda *a: subprocess.run(["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+    g("init", "-q")
+    (ws / "a.py").write_bytes(b"A = 1\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "root")
+    root = g("rev-parse", "HEAD")
+    (ws / "a.py").write_bytes(b"A = 5\n")
+    g("commit", "-q", "-am", "image")
+    (ws / "a.py").write_bytes(b"A = 6\n")                                  # the image's own uncommitted edit
+    (ws / "gen.hip").write_bytes(b"x\n")                                   # an untracked build output
+    cell = tmp_path / "cell"
+    cp = cell / "sessions" / "full" / "checkpoints"
+    cp.mkdir(parents=True)
+    (cp / "LATEST").write_text("0003")
+    (cp / "0003.json").write_text(json.dumps({"history": {"root": root, "head": "h"}}))
+    (cell / "attempts" / "1").mkdir(parents=True)
+    # a stand-in for Arbor's restore with its precondition: HEAD at the root and a clean tree
+    fake = tmp_path / "arbor" / "arbor"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("")
+    (fake / "__main__.py").write_text(
+        "import json, subprocess, sys\n"
+        f"ws = {ws.as_posix()!r}\n"
+        "head = subprocess.run(['git', '-C', ws, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()\n"
+        "dirty = subprocess.run(['git', '-C', ws, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()\n"
+        f"if head != {root!r} or dirty:\n"
+        "    print('[arbor] restore refused: the workspace is not at its root', file=sys.stderr); sys.exit(2)\n"
+        "print(json.dumps({'action': 'restored (exact history)', 'iteration': 3}))\n")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\nRESUMED=1\nARBOR={(tmp_path / "arbor").as_posix()}\n'
+             f'PY="{sys.executable.replace(os.sep, "/")}"\n'
+             'in_c() { bash -c "$1"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                       + "\nrestore_session; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert g("rev-parse", "HEAD") == root and not (ws / "gen.hip").exists() and (ws / "a.py").read_text() == "A = 1\n"
+    assert f"restore: workspace at the checkpoint's root {root[:12]} (clean)" in log and "restored (exact history)" in log
+    # a checkpoint without a root: refused before touching the workspace
+    (cp / "0003.json").write_text(json.dumps({"history": {}}))
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                      + "\nrestore_session; echo rc=$?\n")
+    assert "rc=1" in p2.stdout and "names no root commit" in log2

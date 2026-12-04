@@ -802,7 +802,21 @@ PYEOF
 # workspace (HEAD rebuilt commit for commit from the checkpoint's bundle, the live arbor/config.json, scratch; refused on
 # another image's root), then the other trees saved during the campaign (kept_trees/, save_trees).
 restore_session() {
-    local out=$CELL_DIR/attempts/${RESUMED:-0}/restore.json
+    local out=$CELL_DIR/attempts/${RESUMED:-0}/restore.json cp=$CELL_DIR/sessions/full/checkpoints root
+    # `arbor restore` lays a checkpoint only on a workspace at Arbor's root, clean (arbor/checkpoints.py restore_into;
+    # its root is the repository's first commit, arbor/execute/workspace.py base_commit). A new container is at the
+    # image's own commit with its own edits (resume smoke 2026-12-04: "the workspace is not at its root (HEAD
+    # c722c0a16098, root 9578cb1c63bb, with uncommitted changes)"). So the workspace goes to the root the checkpoint
+    # names first, as `restore --force` would, but without --force: that would also skip the same-image check.
+    root=$("$PY" -c 'import json, sys
+d = sys.argv[1]
+n = open(d + "/LATEST").read().strip()
+n = n if n.endswith(".json") else n + ".json"
+print(((json.load(open(d + "/" + n)).get("history") or {}).get("root")) or "")' "$cp" 2>/dev/null)
+    [ -n "$root" ] || { log "restore: the latest checkpoint names no root commit"; return 1; }
+    in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$root^{commit}' && git reset -q --hard '$root' && git clean -fdq" \
+        || { log "restore: cannot put the workspace at the checkpoint's root $root"; return 1; }
+    log "restore: workspace at the checkpoint's root ${root:0:12} (clean)"
     (cd "$ARBOR" && "$PY" -m arbor restore --config "$CELL_DIR/arbor_config.json" --json) > "$out" 2>> "$LOGS/restore.err" \
         || { log "restore: arbor restore failed: $(tail -3 "$LOGS/restore.err" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; return 1; }
     log "restore: $(tr -d '\n' < "$out" | tr -s ' ' | cut -c1-300)"
