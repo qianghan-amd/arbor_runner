@@ -121,3 +121,25 @@ def test_other_editable_trees_travel_with_the_kept_tree(tmp_path):
     assert (d / "trees" / "sgl-workspace_aiter_aiter.patch").read_text() == aiter
     assert not any(n.startswith("trees/") for n in ekt.build(None, "c", got(keeps=0, extra={
         "cell/kept_trees/trees.json": trees}), RC))                         # 0 KEEPs: nothing of the trees either
+
+
+def test_collect_takes_the_newest_checkpoint_with_a_tree(tmp_path):
+    # Muse Spark c6 cycle 1 (2026-12-04): the container was removed, passes 18-20 saved tree None; the 7 KEEPs are in 0017
+    import zlib
+    cps = tmp_path / "sessions" / "full" / "checkpoints"
+    (cps / "objects").mkdir(parents=True)
+    (cps / "objects" / "p17").write_bytes(zlib.compress(b"diff --git a/x b/x\n"))
+    (cps / "0017.json").write_text(json.dumps({"id": "0017", "iteration": 17, "tree": {"files": {"tree.patch": "p17"}},
+                                               "history": {"root": "9578", "head": "8c61"}}))
+    for n in ("0018", "0019", "0020"):
+        (cps / f"{n}.json").write_text(json.dumps({"id": n, "iteration": int(n), "tree": None, "history": {}}))
+    (cps / "LATEST").write_text("0020\n")
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        exec(ekt.COLLECT, {"PAYLOAD": {"cell_dir": str(tmp_path), "max_file": 1 << 20, "max_transfer": 1 << 20}})
+    out = json.loads(buf.getvalue())
+    assert out["checkpoint"]["id"] == "0017" and out["checkpoint"]["history"]["head"] == "8c61"
+    assert base64.b64decode(out["files"]["tree/tree.patch"]) == b"diff --git a/x b/x\n"
+    assert any("0020 (LATEST) captured no tree; used 0017" in e for e in out["errors"])

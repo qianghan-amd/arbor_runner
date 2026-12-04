@@ -74,6 +74,15 @@ def obj(sha):
 try:
     n = read(f"{S}/checkpoints/LATEST").decode().strip()
     cp = json.loads(read(f"{S}/checkpoints/{n}.json"))
+    # a pass whose container was gone saves no tree (Muse Spark c6 cycle 1, 2026-12-04: 0018-0020 had tree None, the
+    # 7 KEEPs were in 0017): take the newest checkpoint that captured one
+    if not (cp.get("tree") or {}).get("files"):
+        for p in sorted(glob.glob(f"{S}/checkpoints/[0-9]*.json"), reverse=True):
+            c = json.loads(read(p))
+            if (c.get("tree") or {}).get("files"):
+                out["errors"].append(f"checkpoint {n} (LATEST) captured no tree; used {os.path.basename(p)[:-5]}")
+                cp = c
+                break
     out["checkpoint"] = {k: cp.get(k) for k in ("id", "at", "arbor", "bars", "fingerprint", "iteration", "iter_max", "history")}
     for name, sha in ((cp.get("tree") or {}).get("files") or {}).items():
         put("tree/" + name, obj(sha))
