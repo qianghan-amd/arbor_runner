@@ -815,16 +815,30 @@ restore_session() {
     # image's own commit with its own edits (resume smoke 2026-12-04: "the workspace is not at its root (HEAD
     # c722c0a16098, root 9578cb1c63bb, with uncommitted changes)"). So the workspace goes to the root the checkpoint
     # names first, as `restore --force` would, but without --force: that would also skip the same-image check.
-    root=$("$PY" -c 'import json, sys
+    # The newest checkpoint that captured a tree: a pass run without its container (Muse Spark c6, 2026-12-04: another
+    # session removed it) saves checkpoints with tree None, and `arbor restore` refuses LATEST then ("holds no tree").
+    # With no tree anywhere, LATEST (Arbor says why it refuses). Prints "<number> <root>".
+    local pick n
+    pick=$("$PY" -c 'import glob, json, os, sys
 d = sys.argv[1]
-n = open(d + "/LATEST").read().strip()
-n = n if n.endswith(".json") else n + ".json"
-print(((json.load(open(d + "/" + n)).get("history") or {}).get("root")) or "")' "$cp" 2>/dev/null)
-    [ -n "$root" ] || { log "restore: the latest checkpoint names no root commit"; return 1; }
+latest = int(open(d + "/LATEST").read().strip().removesuffix(".json"))
+docs = {}
+for p in glob.glob(d + "/[0-9]*.json"):
+    try:
+        docs[int(os.path.basename(p)[:-5])] = json.load(open(p))
+    except (ValueError, OSError):
+        pass
+treed = [k for k in sorted(docs, reverse=True) if k <= latest and ((docs[k].get("tree") or {}).get("files"))]
+n = treed[0] if treed else latest
+print(n, latest, ((docs.get(n) or {}).get("history") or {}).get("root") or "-")' "$cp" 2>/dev/null)
+    local latest
+    read -r n latest root <<< "$pick"
+    [ -n "$root" ] && [ "$root" != - ] || { log "restore: the latest checkpoint names no root commit"; return 1; }
+    [ "$n" = "$latest" ] || log "restore: checkpoint $latest captured no tree; restoring checkpoint $n, the newest that did"
     in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$root^{commit}' && git reset -q --hard '$root' && git clean -fdq" \
         || { log "restore: cannot put the workspace at the checkpoint's root $root"; return 1; }
     log "restore: workspace at the checkpoint's root ${root:0:12} (clean)"
-    (cd "$ARBOR" && "$PY" -m arbor restore --config "$CELL_DIR/arbor_config.json" --json) > "$out" 2>> "$LOGS/restore.err" \
+    (cd "$ARBOR" && "$PY" -m arbor restore --config "$CELL_DIR/arbor_config.json" --checkpoint "$n" --json) > "$out" 2>> "$LOGS/restore.err" \
         || { log "restore: arbor restore failed: $(tail -3 "$LOGS/restore.err" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; return 1; }
     log "restore: $(tr -d '\n' < "$out" | tr -s ' ' | cut -c1-300)"
     apply_kept_trees kept_trees || return 1

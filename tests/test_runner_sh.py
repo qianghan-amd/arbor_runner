@@ -607,3 +607,48 @@ def test_restore_session_puts_the_workspace_at_the_checkpoints_root_first(tmp_pa
     p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
                       + "\nrestore_session; echo rc=$?\n")
     assert "rc=1" in p2.stdout and "names no root commit" in log2
+
+
+def test_restore_session_takes_the_newest_checkpoint_that_captured_a_tree(tmp_path):
+    # Muse Spark c6 cycle 1 (2026-12-04): another session removed the container; passes 18-20 saved checkpoints with
+    # tree None and no root, and `arbor restore` refuses LATEST then ("holds no tree"). The KEEPs are in 0017.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = lambda *a: subprocess.run(["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+    g("init", "-q")
+    (ws / "a.py").write_bytes(b"A = 1\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "root")
+    root = g("rev-parse", "HEAD")
+    cell = tmp_path / "cell"
+    cp = cell / "sessions" / "full" / "checkpoints"
+    cp.mkdir(parents=True)
+    (cp / "0017.json").write_text(json.dumps({"tree": {"files": {"tree.patch": "x"}}, "history": {"root": root}}))
+    for n in ("0018", "0019", "0020"):
+        (cp / f"{n}.json").write_text(json.dumps({"tree": None, "history": {}}))
+    (cp / "LATEST").write_text("0020")
+    (cell / "attempts" / "1").mkdir(parents=True)
+    fake = tmp_path / "arbor" / "arbor"                    # a stand-in Arbor that records the checkpoint it was asked for
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("")
+    (fake / "__main__.py").write_text(
+        "import json, sys\n"
+        f"open({(tmp_path / 'argv').as_posix()!r}, 'w').write(' '.join(sys.argv[1:]))\n"
+        "print(json.dumps({'action': 'restored (exact history)'}))\n")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\nRESUMED=1\nARBOR={(tmp_path / "arbor").as_posix()}\n'
+             f'PY="{sys.executable.replace(os.sep, "/")}"\n'
+             'in_c() { bash -c "$1"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    p, _, log = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                    + "\nrestore_session; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert "checkpoint 20 captured no tree; restoring checkpoint 17, the newest that did" in log
+    assert "--checkpoint 17" in (tmp_path / "argv").read_text()
+    # no tree anywhere: LATEST, and Arbor says why it refuses (here the stand-in accepts it)
+    (cp / "0017.json").write_text(json.dumps({"tree": None, "history": {"root": root}}))
+    (cp / "0020.json").write_text(json.dumps({"tree": None, "history": {"root": root}}))
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                      + "\nrestore_session; echo rc=$?\n")
+    assert "rc=0" in p2.stdout and "--checkpoint 20" in (tmp_path / "argv").read_text()
+    assert log2.count("captured no tree") == 1                              # the runner.log line of the first run only
