@@ -80,6 +80,23 @@ def _write_json(path, obj):
     tmp.replace(path)
 
 
+def store_beside(record, suffix, root=None):
+    """Write a record beside the cell's current epoch: epoch_id = the derived id + `suffix`; latest.json and the other
+    epochs are not touched. For a measurement of the same fingerprint under another acceptance mode (Qiang 2026-12-05,
+    option a: the CI-checked simulated-acceptance record beside the 11-18 real-acceptance one, until the registry holds
+    a latest per acceptance mode). Returns the path; refuses to overwrite."""
+    validate(record)
+    if not suffix or not suffix.startswith("_"):
+        raise ValueError(f"suffix {suffix!r}: starts with '_' (e.g. _simal)")
+    if record["epoch_id"] != derive_epoch_id(record) + suffix:
+        raise ValueError(f"epoch_id {record['epoch_id']} != derived {derive_epoch_id(record)} + {suffix}")
+    path = cell_dir(record["model"], record["target"]["key"], root) / f"{record['epoch_id']}.json"
+    if path.exists():
+        raise FileExistsError(f"{path} exists")
+    _write_json(path, record)
+    return path
+
+
 def store(record, root=None):
     """Validate and write a record as the cell's current epoch. Idempotent for an unchanged record.
 

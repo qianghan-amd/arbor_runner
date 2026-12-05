@@ -194,7 +194,12 @@ def cmd_measure(args):
     if args.exclude_nodes:   # a node the runner refused as not clean (Crusoe 308407, 2026-11-24: v3-207)
         req["exclude_nodes"] = args.exclude_nodes
     rc = submit_ab_test.submit(req, f"baseline-{d.name}", backend,
-                               (REPO_ROOT / local["arbor"]["clone"]).resolve(), records=[rec])
+                               (REPO_ROOT / local["arbor"]["clone"]).resolve(), records=[rec],
+                               stage_only=args.stage_only)
+    if args.stage_only:   # a hold step runs the cell's job.sbatch (runs/continuous/mkchain.sh); finalize as usual
+        print(f"staged runs/{rc['run_id']}; then: python scripts/make_baseline.py finalize --draft {d.as_posix()} "
+              f"--run-dir runs/{rc['run_id']}")
+        return 0
     if rc["submitted"]:
         print(f"then: python scripts/poll_status.py --run-dir runs/{rc['run_id']}; "
               f"python scripts/make_baseline.py finalize --draft {d.as_posix()} --run-dir runs/{rc['run_id']}")
@@ -231,7 +236,20 @@ def cmd_finalize(args):
                     "ci_value": ci_v, "measured_value": ours, "delta_pct": round(delta, 3) if delta is not None else None,
                     "tolerance_pct": tol}
     v["ci_verified"], v["unverified_against_ci"] = gate.flags(v["structural"]["status"], n_status)
-    rec["epoch_id"] = baseline.derive_epoch_id(rec)
+    # the acceptance mode the measurement served, said in the record so the two kinds are never mixed (Qiang
+    # 2026-12-05); provenance holds strings only (baseline.schema.json)
+    acc = report.acceptance_mode(rec)
+    rec["provenance"]["acceptance"] = (f"simulated (golden AL {acc['simulated_length']}; {acc['how']})"
+                                       if acc["mode"] == "synthetic" else f"{acc['mode']} ({acc['how']})")
+    if getattr(args, "real_evidence", None):
+        rec["provenance"]["acceptance_real_evidence"] = args.real_evidence
+    al = json.loads((cell / "acceptance.json").read_text(encoding="utf-8")) if (cell / "acceptance.json").exists() else {}
+    if al.get("acceptance_length") is not None:
+        rec["provenance"]["acceptance_length_measured"] = (f"{al['acceptance_length']} (accepted "
+                                                           f"{al['spec_decode_accepted_tokens']:.0f} / verifications "
+                                                           f"{al['spec_decode_drafts']:.0f}; before/acceptance.json)")
+    suffix = getattr(args, "epoch_suffix", None) or ""
+    rec["epoch_id"] = baseline.derive_epoch_id(rec) + suffix
     print(f"gate: structural {v['structural']['status']}, numeric {n_status} (ours {ours} vs CI {ci_v}, delta {v['numeric']['delta_pct']}%, tol {tol}%)")
     write(d / "finalized.json", json.dumps(rec, indent=2) + "\n")
     if not v["ci_verified"]:
@@ -241,6 +259,9 @@ def cmd_finalize(args):
     if existing.exists() and not args.replace:
         print(f"epoch {rec['epoch_id']} already stored ({existing}); rerun with --replace to overwrite it")
         return 1
+    if suffix:   # beside the cell's current epoch: latest.json and the other epochs untouched
+        print(f"stored beside latest: {baseline.store_beside(rec, suffix)}")
+        return 0
     print(f"stored: {baseline.store(rec)}")
     return 0
 
@@ -262,10 +283,14 @@ def main():
     p.add_argument("--qos")
     p.add_argument("--account")
     p.add_argument("--exclude-nodes", nargs="*", default=[], help="nodes not to use (e.g. one the runner refused)")
+    p.add_argument("--stage-only", action="store_true", help="copy the run to the cluster, submit nothing (a hold step runs it)")
     p = sub.add_parser("finalize")
     p.add_argument("--draft", required=True)
     p.add_argument("--run-dir", required=True)
     p.add_argument("--replace", action="store_true")
+    p.add_argument("--epoch-suffix", help="store beside the cell's latest as <derived epoch id><suffix> (e.g. _simal); "
+                                          "latest.json and the other epochs are not touched")
+    p.add_argument("--real-evidence", help="where the real-acceptance measurement of this launch lives (provenance)")
     args = ap.parse_args()
     if getattr(args, "ci_run", None):
         try:                               # a run id, or a run/job URL pasted from GitHub

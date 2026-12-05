@@ -80,3 +80,36 @@ def test_gate_fail_stores_nothing(offline, tmp_baselines, tmp_path, capsys):  # 
     assert "gate: structural fail" in out and "not stored" in out
     assert sorted(p.name for p in (tmp_baselines / "dsv41flash" / "c1_p90").iterdir()) == files
     assert (d / "finalized.json").exists()
+
+
+def test_epoch_suffix_stores_beside_latest_and_says_the_acceptance(offline, tmp_baselines, tmp_path, capsys):  # noqa: F811
+    # Qiang 2026-12-05 option (a): a CI-checked simulated-acceptance record beside the current epoch; latest.json and
+    # the other epochs untouched; the record says its acceptance and where the real-acceptance evidence is
+    relay = offline("vllm_srtctl", bmk_edit=with_metrics)
+    d, rec = draft(relay, "dsv41flash", "c1_p90")
+    cell = tmp_baselines / "dsv41flash" / "c1_p90"
+    before = {p.name: p.read_bytes() for p in cell.iterdir()}
+    r = run_dir(tmp_path, relay)
+    (r / "dsv41flash__c1_p90" / "before" / "acceptance.json").write_text(json.dumps(
+        {"acceptance_length": 3.1, "spec_decode_accepted_tokens": 210.0, "spec_decode_drafts": 100.0}), encoding="utf-8")
+    args = argparse.Namespace(draft=str(d), run_dir=str(r), replace=False, epoch_suffix="_simal",
+                              real_evidence="evidence/x/")
+    assert make_baseline.cmd_finalize(args) == 0
+    assert "stored beside latest:" in capsys.readouterr().out
+    new = [p for p in cell.iterdir() if p.name not in before]
+    assert len(new) == 1 and new[0].name.endswith("_simal.json")
+    assert {p.name: p.read_bytes() for p in cell.iterdir() if p.name in before} == before   # nothing else changed
+    stored = baseline.load(new[0])
+    assert baseline.validation_errors(stored) == []
+    assert stored["provenance"]["acceptance_real_evidence"] == "evidence/x/" and "acceptance" in stored["provenance"]
+    assert stored["provenance"]["acceptance_length_measured"].startswith("3.1 (accepted 210 / verifications 100")
+    assert make_baseline.cmd_finalize(args) == 1                                             # never overwritten
+
+
+def test_store_beside_refuses_a_bad_suffix_or_id(tmp_baselines):
+    rec = baseline.load_latest("dsv41flash", "c1_p90")
+    rec["epoch_id"] = baseline.derive_epoch_id(rec) + "_simal"
+    with pytest.raises(ValueError, match="starts with"):
+        baseline.store_beside(rec, "simal")
+    with pytest.raises(ValueError, match="derived"):
+        baseline.store_beside(dict(rec, epoch_id=rec["epoch_id"] + "x"), "_simal")
