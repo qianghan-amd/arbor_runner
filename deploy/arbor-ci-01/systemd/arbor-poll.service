@@ -1,0 +1,17 @@
+# arbor-ci-01 scheduler (plan v3 P7): poll the runs this machine submitted; as arborci (the only account with the cluster key).
+[Unit]
+Description=Arbor CI: poll submitted runs, resubmit preempted, report finished
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=arborci
+Group=arborci
+WorkingDirectory=/srv/arbor-ci/arbor-ab-system
+ExecStart=/usr/bin/flock -n /srv/arbor-ci/poll.lock /srv/arbor-ci/arbor-ab-system/.venv/bin/python /srv/arbor-ci/bin/sched_poll.py --repo /srv/arbor-ci/arbor-ab-system
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/arbor-ci

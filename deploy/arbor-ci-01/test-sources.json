@@ -1,0 +1,9 @@
+{
+  "_doc": "arbor-ci-01 CPU test sources (plan v3 P7b, D7 A). via: timer = test_poll.py tests it; actions = a GitHub Actions job on this runner does (timer skips it). branch_authors: also test same-repo branches whose head commit is by these authors (a fork never reaches this machine).",
+  "sources": [
+    {"name": "Arbor", "url": "git@github.com:AMD-AGI/Arbor.git", "refs": ["refs/heads/main"], "main_ref": "refs/heads/main",
+     "branch_authors": ["qiangh@amd.com", "Qiang.Han@amd.com"], "via": "timer"},
+    {"name": "arbor-ab-system", "url": "https://github.com/qianghan-amd/arbor_runner.git", "refs": ["refs/heads/main"],
+     "main_ref": "refs/heads/main", "via": "timer"}
+  ]
+}

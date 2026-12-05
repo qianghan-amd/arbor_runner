@@ -1,0 +1,10 @@
+[Unit]
+Description=Arbor CI: CPU tests every 10 min
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
