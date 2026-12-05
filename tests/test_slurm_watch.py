@@ -40,6 +40,7 @@ def once(t):
         b.mkdir()
         for name, body in STUBS.items():
             (b / name).write_bytes(f"#!/bin/bash\n{body}\n".encode())
+            (b / name).chmod(0o755)   # Linux runs PATH stubs only when executable (arbor-ci-01, 2026-12-05)
     # PATH needs the POSIX form on Git Bash ("C:/..." splits at its colon)
     script = (f"export T={t.as_posix()}\nB='{b.as_posix()}'; command -v cygpath >/dev/null && B=$(cygpath -u \"$B\")\n"
               f"export PATH=$B:$PATH\nbash {WATCH} {(t / 'w').as_posix()} --once\n")
