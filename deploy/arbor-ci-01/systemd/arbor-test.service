@@ -24,5 +24,6 @@ ReadWritePaths=/srv/arbor-test
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictSUIDSGID=yes
+# No RestrictSUIDSGID: Arbor's tests chmod a session dir to 2775 (setgid group dir, test_resume_shared.py) and it
+# refused that (EPERM, 2 false failures on 2026-12-05). NoNewPrivileges already makes a setuid file give nothing.
 LockPersonality=yes
