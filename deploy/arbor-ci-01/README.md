@@ -13,6 +13,10 @@ self-hosted runner (running as arbortest) calls the same script later (plan v3 s
 `/etc/arbor-ci/test-sources.json` says `via: timer` or `via: actions`, so no commit is tested twice; both share
 `/srv/arbor-test/run.lock`. A fork's pull request never reaches this machine.
 
+`sched_poll.py` follows only the runs marked `runs/<run_id>/.follow-here` (opt-in, one writer per run): whoever
+submits a run on this machine writes that marker. Runs committed to the repo were submitted elsewhere and are never
+touched.
+
 Install or update (idempotent): `sudo bash deploy/arbor-ci-01/install.sh` from a checkout. Results:
 `/srv/arbor-test/state/history.jsonl` (one line per tested head), `/srv/arbor-test/out/<source>/<sha12>/`
 (`result.json`, `test.log`, kept 30 days). Logs: `journalctl -u arbor-test -u arbor-poll`.
