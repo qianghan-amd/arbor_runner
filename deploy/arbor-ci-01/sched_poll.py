@@ -11,6 +11,7 @@ this machine writes `.follow-here` into its run dir. Runs committed to the repo 
 ended) have no marker and are never touched: the first install, with an opt-out marker, polled two of them.
 """
 import argparse
+import datetime as dt
 import json
 import subprocess
 import sys
@@ -35,6 +36,7 @@ def followed(repo):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", type=Path, required=True)
+    ap.add_argument("--alerts", type=Path, default=Path("/srv/arbor-ci/alerts/alerts.jsonl"))
     args = ap.parse_args()
     py = args.repo / ".venv" / "bin" / "python"
     worst = 0
@@ -48,6 +50,13 @@ def main():
             continue
         st = json.loads((rd / "status.json").read_text())
         if all(c.get("state") in TERMINAL for c in st.get("cells") or [{}]):
+            bad = [f"{c.get('cell')} {c.get('state')}" for c in st.get("cells") or [] if c.get("state") != "SUCCEEDED"]
+            if bad:   # plan v3 P8: a cell FAILED or CANCELLED is an alert (health.py's file; relayed off this machine)
+                args.alerts.parent.mkdir(parents=True, exist_ok=True)
+                with open(args.alerts, "a") as f:
+                    f.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                        "key": f"run {rd.name}", "level": "crit", "previous": "running",
+                                        "detail": "; ".join(bad)}) + "\n")
             r = subprocess.run([str(py), "scripts/generate_report.py", "--run-dir", str(rd)], cwd=args.repo,
                                capture_output=True, text=True, timeout=600)
             (rd / "report.txt").write_text(r.stdout + r.stderr)

@@ -13,6 +13,11 @@ self-hosted runner (running as arbortest) calls the same script later (plan v3 s
 `/etc/arbor-ci/test-sources.json` says `via: timer` or `via: actions`, so no commit is tested twice; both share
 `/srv/arbor-test/run.lock`. A fork's pull request never reaches this machine.
 
+`health.py` (`arbor-health.timer`, every 20 min, arborci) checks the login hosts, /shared_nfs free space, /srv use,
+the last run of each timer and CPU tests that went from pass to fail; a level that changes is appended once to
+`/srv/arbor-ci/alerts/alerts.jsonl` (so is a run that ends with a FAILED or CANCELLED cell). No Teams credential is on
+this machine: an agent elsewhere reads that file and posts it (plan v3 P8, option B).
+
 `sched_poll.py` follows only the runs marked `runs/<run_id>/.follow-here` (opt-in, one writer per run): whoever
 submits a run on this machine writes that marker. Runs committed to the repo were submitted elsewhere and are never
 touched.
