@@ -183,6 +183,98 @@ def test_start_over_gives_up_after_max_attempts(tmp_path):
     assert "attempt 4 of at most 3" in log and not (cell / "attempts" / "3").exists()
 
 
+# ---- FATAL class: a FATAL in a campaign resumes only when it is infrastructure (Qiang 2026-12-05) ----------------------
+
+# docker stub: NO_DAEMON=1 -> `docker info` fails; HAVE_CONTAINER=1 -> `docker container inspect` finds ours
+DOCKER = ('docker() { case "$1" in info) [ -z "${NO_DAEMON:-}" ] ;; container) [ -n "${HAVE_CONTAINER:-}" ] ;;'
+          ' *) return 1 ;; esac; }\nCONTAINER=ab_cell\n')
+
+
+def fatal_then_restart(setup, msg, env=""):
+    """The real fatal_class + die in a subshell (the job's FATAL), then the next job's resume_or_start_over."""
+    return (attempt_paths() + "\nRESUMED=; RESUME_AFTER=\n" + func("resume_or_start_over") + "\n" + func("fatal_class")
+            + "\n" + func("die") + "\n" + DOCKER + env + "\n" + setup + f"\n( die '{msg}' )\n"
+            + "echo state=$(cat $CELL_DIR/state)\nresume_or_start_over\necho rc=$? RESUMED=$RESUMED\n")
+
+
+IN_CAMPAIGN = CAMPAIGN_BROKE + "log 'campaign: start on testnode job=1'\nPHASE=campaign\n"
+
+
+def fatal(cell):
+    return json.loads(next(cell.glob("**/fatal.json")).read_text())
+
+
+def test_fatal_container_gone_c6_is_infra_and_resumes(tmp_path):
+    # c6 2026-12-04: another session's step removed our container; Arbor measured nothing, `docker restart` failed,
+    # the runner died with only "phase returned non-zero"
+    setup = IN_CAMPAIGN + "log 'campaign: docker restart ab_cell failed'"
+    p, cell, log = run(tmp_path, fatal_then_restart(setup, "phase returned non-zero"))
+    assert "state=failed:campaign" in p.stdout and "rc=0 RESUMED=1" in p.stdout, p.stdout + p.stderr
+    a = cell / "attempts" / "1"
+    f = json.loads((a / "fatal.json").read_text())
+    assert (f["phase"], f["class"], f["why"]) == ("campaign", "infra", "container ab_cell is gone")
+    assert not (cell / "fatal.json").exists() and (cell / "sessions" / "full" / "checkpoints" / "LATEST").exists()
+    assert json.loads((a / "resume.json").read_text())["broken_phase"] == "failed:campaign"
+    assert "resume: the FATAL was infrastructure (container ab_cell is gone)" in log
+
+
+def test_fatal_docker_daemon_down_is_infra_and_resumes(tmp_path):
+    p, cell, log = run(tmp_path, fatal_then_restart(IN_CAMPAIGN, "phase returned non-zero", "NO_DAEMON=1"))
+    assert "rc=0 RESUMED=1" in p.stdout, p.stdout + p.stderr
+    assert fatal(cell)["class"] == "infra" and "the docker daemon does not answer" in log
+
+
+def test_fatal_docker_error_in_the_log_is_infra_and_resumes(tmp_path):
+    setup = IN_CAMPAIGN + "log 'campaign: Error response from daemon: OCI runtime exec failed: unable to start'"
+    p, cell, _ = run(tmp_path, fatal_then_restart(setup, "phase returned non-zero", "HAVE_CONTAINER=1"))
+    assert "rc=0 RESUMED=1" in p.stdout, p.stdout + p.stderr
+    f = fatal(cell)
+    assert f["class"] == "infra" and "Error response from daemon" in f["why"]
+
+
+def test_fatal_host_unreachable_is_infra_and_resumes(tmp_path):
+    msg = "restore: ssh: connect to host crsuse2-m2m-v3-036 port 22: No route to host"
+    p, cell, _ = run(tmp_path, fatal_then_restart(IN_CAMPAIGN, msg, "HAVE_CONTAINER=1"))
+    assert "rc=0 RESUMED=1" in p.stdout, p.stdout + p.stderr
+    assert fatal(cell)["class"] == "infra" and "No route to host" in fatal(cell)["why"]
+
+
+def test_fatal_other_in_a_campaign_starts_over(tmp_path):
+    setup = IN_CAMPAIGN + "log 'campaign: arbor run rc=1'"
+    p, cell, log = run(tmp_path, fatal_then_restart(setup, 'campaign wrote no "exit.json"', "HAVE_CONTAINER=1"))
+    assert "state=failed:campaign" in p.stdout and "rc=0 RESUMED=\n" in p.stdout, p.stdout + p.stderr
+    a = cell / "attempts" / "1"
+    f = json.loads((a / "fatal.json").read_text())                       # valid JSON with the quotes in the message
+    assert (f["class"], f["why"]) == ("other", 'campaign wrote no "exit.json"')
+    assert (a / "sessions" / "full").is_dir() and not (cell / "sessions").exists()      # started over
+    assert "its campaign ended in a FATAL that is not infrastructure (other: campaign wrote no" in log
+
+
+def test_failed_campaign_without_fatal_json_starts_over(tmp_path):
+    # cells that failed before this rule have no fatal.json: the old policy (start over) holds for them
+    setup = IN_CAMPAIGN + "echo failed:campaign > $CELL_DIR/state"
+    body = (attempt_paths() + "\nRESUMED=; RESUME_AFTER=\n" + func("resume_or_start_over") + "\n" + setup
+            + "\nresume_or_start_over\necho rc=$? RESUMED=$RESUMED\n")
+    p, cell, log = run(tmp_path, body)
+    assert "rc=0 RESUMED=\n" in p.stdout, p.stdout + p.stderr
+    assert "not infrastructure (no class: no fatal.json)" in log
+
+
+def test_fatal_infra_outside_the_campaign_still_starts_over(tmp_path):
+    # the rule is for failed:campaign only: an infra FATAL in `after` starts over as before
+    setup = IN_CAMPAIGN + "touch $CELL_DIR/phases/campaign.done\nPHASE=after"
+    p, cell, log = run(tmp_path, fatal_then_restart(setup, "phase returned non-zero"))
+    assert "state=failed:after" in p.stdout and "rc=0 RESUMED=\n" in p.stdout, p.stdout + p.stderr
+    assert fatal(cell)["class"] == "infra" and "stopped in 'failed:after'" in log
+
+
+def test_fatal_class_does_not_look_for_the_container_before_it_exists(tmp_path):
+    # in fetch/prepare (and restart) there is no container yet: its absence is not a finding
+    body = func("fatal_class") + "\n" + DOCKER + "PHASE=prepare\nfatal_class 'image pull failed'\nPHASE=campaign\nfatal_class x\n"
+    p, _, _ = run(tmp_path, body)
+    assert p.stdout.splitlines() == ["other image pull failed", "infra container ab_cell is gone"], p.stdout + p.stderr
+
+
 # ---- stop_server ------------------------------------------------------------------------------------------------------
 
 def stop_body(framework, vram_seq):

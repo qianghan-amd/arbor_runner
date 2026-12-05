@@ -42,7 +42,34 @@ log() {
     echo "$line" >> "$NL_LOG/runner.log"
     echo "$line" | tee -a "$LOGS/runner.log"
 }
-die() { log "FATAL ($PHASE): $*"; echo "failed:$PHASE" > "$CELL_DIR/state"; exit 1; }
+# fatal_class <message>: prints "<class> <why>" for a FATAL, read by resume_or_start_over (Qiang 2026-12-05: a FATAL in
+# a campaign resumes only when it is infrastructure, every other FATAL starts over). infra: the docker daemon does not
+# answer; our container is gone in a phase that needs it (c6, 2026-12-04: another session's step removed it, Arbor
+# could not measure, then `docker restart` failed); or the message or the last runner.log lines carry a docker/daemon
+# error or a host that cannot be reached. A node that goes down leaves no FATAL at all (the job dies with it): its state
+# stays the phase, which resumes as before. Anything else: other.
+fatal_class() {
+    docker info >/dev/null 2>&1 || { echo "infra the docker daemon does not answer"; return 0; }
+    case "$PHASE" in
+        start|restart|fetch|prepare) ;;
+        *) if [ -n "${CONTAINER:-}" ] && ! docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+               echo "infra container $CONTAINER is gone"; return 0
+           fi ;;
+    esac
+    local hit
+    hit=$( { echo "$*"; tail -n 20 "$LOGS/runner.log" 2>/dev/null; } | grep -aiE 'No such container|Cannot connect to the Docker daemon|Error response from daemon|docker restart .* failed|No route to host|Network is unreachable|Host is unreachable|Could not resolve host' | tail -1 | cut -c1-200)
+    [ -n "$hit" ] && { echo "infra $hit"; return 0; }
+    echo "other $*"
+}
+die() {
+    log "FATAL ($PHASE): $*"
+    local c why; c=$(fatal_class "$*"); why=${c#* }
+    why=$(printf '%s' "$why" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"phase": "%s", "class": "%s", "why": "%s", "at": "%s"}\n' "$PHASE" "${c%% *}" "$why" "$(date -u +%FT%TZ)" \
+        > "$CELL_DIR/fatal.json"
+    log "FATAL class: ${c%% *} ($why)"
+    echo "failed:$PHASE" > "$CELL_DIR/state"; exit 1
+}
 in_c() { docker exec "$CONTAINER" bash -c "$1"; }
 # retry <tries> <command...>: for network steps (image pull, downloads, pip). A transient registry/CDN error must not
 # end a multi-hour job (smoke job 299452: Docker Hub CDN "504 Gateway Time-out" on the first try). Backoff 30 s, 60 s, ...
@@ -91,8 +118,10 @@ run_phase() {   # run_phase <name> <function> [args...]: skipped when already do
 # into the new container and Arbor continues the session. Request `resume` (cell.env RESUME): any (default: on this
 # job's node; on another node the BEFORE is measured again there and the cell is marked "crossed nodes", since the
 # campaign's bars were measured on the first), same_node (resume only on the same node, else start over), never.
+# A cell whose campaign ended in a runner FATAL (state failed:campaign) resumes only when fatal.json says the class is
+# infra (fatal_class; Qiang 2026-12-05). Any other FATAL, or one with no fatal.json (written before this rule), starts over.
 # Anything else, or no checkpoint: start over, as before: the attempt goes to attempts/<n>/. MAX_ATTEMPTS bounds both.
-ATTEMPT_PATHS="phases before after smoke bench sessions agent_home arbor kept_trees campaign_check.json campaign_exit.json logs/campaign.log"
+ATTEMPT_PATHS="phases before after smoke bench sessions agent_home arbor kept_trees campaign_check.json campaign_exit.json fatal.json logs/campaign.log"
 resume_or_start_over() {
     PHASE=restart
     ls "$CELL_DIR/phases"/*.start >/dev/null 2>&1 || return 0          # first attempt
@@ -108,7 +137,15 @@ resume_or_start_over() {
         *) why="unknown resume '${RESUME}'" ;;
     esac
     [ -n "$why" ] || [ -f "$CELL_DIR/sessions/full/checkpoints/LATEST" ] || why="no Arbor checkpoint"
-    [ -n "$why" ] || case "$broken" in campaign|restore|after) ;; *) why="it stopped in '$broken', not in or after its campaign" ;; esac
+    local fclass fwhy
+    fclass=$(sed -n 's/.*"class": *"\([^"]*\)".*/\1/p' "$CELL_DIR/fatal.json" 2>/dev/null | head -1)
+    fwhy=$(sed -n 's/.*"why": *"\(.*\)", "at".*/\1/p' "$CELL_DIR/fatal.json" 2>/dev/null | head -1)
+    [ -n "$why" ] || case "$broken" in
+        campaign|restore|after) ;;
+        failed:campaign) [ "$fclass" = infra ] \
+            || why="its campaign ended in a FATAL that is not infrastructure (${fclass:-no class}: ${fwhy:-no fatal.json})" ;;
+        *) why="it stopped in '$broken', not in or after its campaign" ;;
+    esac
     [ -n "$why" ] || [ "${RESUME:-any}" != same_node ] || [ "$was" = "$now" ] || why="resume same_node: this job is on $now, the cell was on ${was:-?}"
     mkdir -p "$CELL_DIR/attempts/$n/logs"
     if [ -n "$why" ]; then
@@ -128,6 +165,8 @@ resume_or_start_over() {
     [ -f "$CELL_DIR/phases/campaign.done" ] || { [ -e "$CELL_DIR/phases/campaign.start" ] && mv "$CELL_DIR/phases/campaign.start" "$CELL_DIR/attempts/$n/phases/"; }
     [ -e "$CELL_DIR/after" ] && mv "$CELL_DIR/after" "$CELL_DIR/attempts/$n/after"
     [ -e "$CELL_DIR/campaign_check.json" ] && mv "$CELL_DIR/campaign_check.json" "$CELL_DIR/attempts/$n/"
+    [ -e "$CELL_DIR/fatal.json" ] && mv "$CELL_DIR/fatal.json" "$CELL_DIR/attempts/$n/" \
+        && log "resume: the FATAL was infrastructure ($fwhy)"
     [ -e "$LOGS/campaign.log" ] && mv "$LOGS/campaign.log" "$CELL_DIR/attempts/$n/logs/campaign.log"
     if [ "$crossed" = true ]; then   # the BEFORE is measured again on this node (before/after stay one node's pair)
         for p in before smoke bench; do
