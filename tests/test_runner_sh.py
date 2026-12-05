@@ -506,6 +506,36 @@ def test_apply_kept_starts_from_the_campaigns_root_commit(tmp_path):
     assert "rc=1" in p2.stdout and "not in the image's framework repo" in log2 and (ws / "mod.py").read_text() == "A = 5\n"
 
 
+def test_apply_kept_on_a_git_init_image_matches_the_root_tree(tmp_path):
+    # Kimi K3.1 Pro (2026-12-05): the vLLM image's framework dir is no git repo; prepare commits it in each container, so
+    # the campaign's root commit is never in a new one. The same files give the same tree hash (run.json root_tree).
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = ["git", "-C", str(ws), "-c", "user.email=other@t", "-c", "user.name=other"]
+    subprocess.run(g[:3] + ["init", "-q"], check=True)
+    (ws / "mod.py").write_bytes(b"A = 1\n")
+    subprocess.run(g + ["add", "-A"], check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "baseline: framework as shipped (this container)"], check=True)
+    tree = subprocess.run(g + ["rev-parse", "HEAD^{tree}"], capture_output=True, text=True, check=True).stdout.strip()
+    patch = "diff --git a/mod.py b/mod.py\n--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-A = 1\n+A = 2\n"
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\n'
+             'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+
+    def body(rtree):
+        return (stubs + func("apply_kept_trees") + "\n" + func("apply_kept") + "\nmkdir -p $CELL_DIR/kept\n"
+                f"printf '%s' '{patch}' > $CELL_DIR/kept/tree.patch\n"
+                "echo '{\"server_flags\": \"--x\", \"server_env\": {}}' > $CELL_DIR/kept/kept_arbor_config.json\n"
+                f"echo '{{\"base_commit\": \"{'e' * 40}\", \"root_tree\": \"{rtree}\"}}' > $CELL_DIR/kept/run.json\n"
+                "apply_kept; echo rc=$?\n")
+    p, _, log = run(tmp_path, body("f" * 40))                      # another tree: refused, nothing touched
+    assert "rc=1" in p.stdout and "is not its root tree " + "f" * 40 in log and (ws / "mod.py").read_text() == "A = 1\n"
+    p, _, log = run(tmp_path, body(tree))
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert f"HEAD's tree is the campaign's root tree {tree}: the patch goes on HEAD" in log
+    assert (ws / "mod.py").read_text() == "A = 2\n" and "kept tree applied" in p.stdout
+
+
 def test_runner_refuses_gsm8k_on_infx_layout_only_for_infx_lm_eval():
     line = re.search(r'^\s*if \[ "\$INFX_LAYOUT" = infx \] && .*$', RUNNER, re.M).group(0)
     assert '"${GSM8K_TOOL:-}" = infx_lm_eval' in line
