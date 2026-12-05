@@ -211,3 +211,4 @@ start over -> success.
 | Crusoe v3-202, v3-194 | containerd snapshot dir missing: docker pull fails | bad_nodes |
 | Crusoe v3-172 | another user's container holds the GPUs | bad_nodes |
 | meta64 153110 | --gsm8k with the infx layout failed after the fetch | refused before submit |
+| Crusoe c6 cycle 1 (374644) | another session removed the campaign's container; the runner's FATAL said only "phase returned non-zero"; a resubmit would have started over | die writes fatal.json (class infra/other, fatal_class); failed:campaign resumes only when infra (Qiang 2026-12-05) |
