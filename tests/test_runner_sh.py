@@ -652,3 +652,43 @@ def test_restore_session_takes_the_newest_checkpoint_that_captured_a_tree(tmp_pa
                       + "\nrestore_session; echo rc=$?\n")
     assert "rc=0" in p2.stdout and "--checkpoint 20" in (tmp_path / "argv").read_text()
     assert log2.count("captured no tree") == 1                              # the runner.log line of the first run only
+
+
+def test_probe_boots_probes_each_fresh_process_and_compares_every_pair(tmp_path):
+    # Kimi K3.1 Pro c1 (2026-12-05): the short-prompt check was called noise; mode probe measures a tree against itself
+    arbor = tmp_path / "arbor" / "arbor" / "measure"
+    arbor.mkdir(parents=True)
+    (arbor / "short_prompts.py").write_text(
+        "import os\n"
+        "GENERATOR, SEQUENTIAL, BATCHED = 'g/1', 'sequential', 'batched'\n"
+        "def probe(base, prompts, seconds, model=None):\n"
+        "    boot = int(open(os.environ['BOOT_FILE']).read())\n"
+        "    outs = [{'id': p['id'], 'tokens': [1, boot if p['id'] == 's00' else 2]} for p in prompts]\n"
+        "    return {'prompts': len(prompts), 'answered': len(outs), 'complete': True, 'outputs': outs}\n"
+        "def compare(a, b):\n"
+        "    oa = {o['id']: o['tokens'] for o in a['outputs']}; ob = {o['id']: o['tokens'] for o in b['outputs']}\n"
+        "    return {'differ': sum(oa[i] != ob[i] for i in oa)}\n")
+    cell = tmp_path / "cell"
+    (cell / "probe").mkdir(parents=True)
+    (cell / "probe" / "prompts.json").write_text(json.dumps({"prompts": [{"id": "s00"}, {"id": "s01"}, {"id": "b00"}]}))
+    stubs = (f'ARBOR={(tmp_path / "arbor").as_posix()}\nPORT=1\nPROBE_BOOTS=3\n'
+             f'PY="{sys.executable.replace(os.sep, "/")}"\n'
+             f'export BOOT_FILE={(tmp_path / "boot").as_posix()}\n'
+             'serve_up() { TAG=$1; OUT=$CELL_DIR/$1; mkdir -p $OUT; echo "${1##*_}" > $BOOT_FILE; '
+             'echo up $1 >> $CELL_DIR/calls; }\n'
+             'stop_server() { echo stop >> $CELL_DIR/calls; }\n'
+             'phase_record() { echo "record $OUT" >> $CELL_DIR/calls; }\n')
+    p, _, log = run(tmp_path, stubs + func("probe_boots") + "\nprobe_boots; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    calls = (cell / "calls").read_text().split("\n")
+    assert [c for c in calls if c.startswith("up")] == ["up probe/boot_1", "up probe/boot_2", "up probe/boot_3"]
+    assert calls.count("stop") == 3 and calls[-2] == f"record {cell.as_posix()}/probe/boot_3"
+    s = json.loads((cell / "probe" / "summary.json").read_text())
+    assert [x["boots"] for x in s["pairs"]] == [[1, 2], [1, 3], [2, 3]]
+    assert all(x["sequential"] == 1 and x["batched"] == 0 for x in s["pairs"])   # s00 differs between every two boots
+    assert s["sequential_differ"] == {"min": 1, "max": 1, "mean": 1}
+    assert "probe: 3 boots, 3 pairs" in log
+    # a rerun skips the boots already probed
+    (cell / "calls").unlink()
+    p, _, log = run(tmp_path, stubs + func("probe_boots") + "\nprobe_boots; echo rc=$?\n")
+    assert "rc=0" in p.stdout and "up" not in (cell / "calls").read_text() and "probe: boot 1 done earlier" in log

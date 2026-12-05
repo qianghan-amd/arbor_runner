@@ -544,3 +544,28 @@ def test_resume_keys_reach_the_cell(tmp_path):
         assert "RESUME=same_node" in env and "RESUME_TIME=budget" in env and rc["resume"] == "same_node"
     finally:
         shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)
+
+
+def test_probe_mode_stages_the_prompts_and_the_boots(tmp_path):
+    # mode probe (2026-12-05): fresh processes of one tree probed with Arbor's short-prompt probe; the session's prompts
+    import pytest
+    sha = _git_repo(tmp_path / "arbor")
+    fake = FakeBackend(tmp_path / "cluster")
+    (tmp_path / "cluster").mkdir()
+    req = {"commit": sha, "mode": "probe", "targets": [{"model": "dsv41flash", "target": "c1_p90"}]}
+    with pytest.raises(SystemExit, match="mode probe needs probe"):
+        submit_ab_test.submit(req, "fake-test.yaml", fake, tmp_path / "arbor", dry_run=True)
+    prompts = tmp_path / "prompts.json"
+    prompts.write_text(json.dumps({"prompts": [{"id": "s00", "tokens": [1]}]}))
+    with pytest.raises(SystemExit, match="mode probe needs probe"):
+        submit_ab_test.submit({**req, "probe": {"prompts": str(prompts), "boots": 1}}, "fake-test.yaml", fake,
+                              tmp_path / "arbor", dry_run=True)
+    rc = submit_ab_test.submit({**req, "probe": {"prompts": str(prompts), "boots": 5}}, "fake-test.yaml", fake,
+                               tmp_path / "arbor", stage_only=True)
+    try:
+        c = tmp_path / "cluster" / rc["run_id"] / "dsv41flash__c1_p90"
+        assert (c / "probe" / "prompts.json").read_text() == prompts.read_text()
+        assert "PROBE_BOOTS=5" in (c / "cell.env").read_text()
+        assert rc["cells"][0]["job_minutes"] == 60 + 30 + 55 * 5 + 20
+    finally:
+        shutil.rmtree(REPO_ROOT / "runs" / rc["run_id"], ignore_errors=True)

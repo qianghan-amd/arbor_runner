@@ -649,6 +649,54 @@ accept() {   # accept <tag> <gsm8k_questions>: GSM8K alone, real acceptance, on 
     phase_record 0 "$2"
 }
 
+# probe: Arbor's short-prompt probe (arbor/measure/short_prompts.py: 32 prompts one at a time, 32 batched; greedy, 32
+# tokens, token ids) on PROBE_BOOTS fresh server processes of one tree (the cell's launch, real acceptance; a kept tree
+# applied in prepare). Every pair of boots compared; probe/summary.json. Kimi K3.1 Pro c1 (2026-12-05): two KEEPs were
+# re-applied over the short-prompt check, the agent calling it noise ("the kept tree disagrees with itself on 19-26 of
+# 32"); the spread of a tree against itself settles that with data. Prompts: probe/prompts.json, staged from a session.
+probe_boots() {
+    PHASE_T0=$(date -u +%FT%TZ)
+    local i n=${PROBE_BOOTS:-4} p=$CELL_DIR/probe
+    [ -f "$p/prompts.json" ] || { log "probe: no probe/prompts.json staged"; return 1; }
+    for i in $(seq 1 "$n"); do
+        [ -f "$p/boot_$i/probe.json" ] && { log "probe: boot $i done earlier"; continue; }
+        serve_up "probe/boot_$i" 0 real || return 1
+        "$PY" - "$ARBOR/arbor/measure/short_prompts.py" "$p/prompts.json" "$PORT" "$OUT/probe.json" <<'PY' | tee -a "$LOGS/runner.log"
+import importlib.util, json, sys
+mod, prompts, port, out = sys.argv[1:5]
+spec = importlib.util.spec_from_file_location("short_prompts", mod)
+sp = importlib.util.module_from_spec(spec); spec.loader.exec_module(sp)
+r = sp.probe(f"http://localhost:{port}", json.load(open(prompts))["prompts"], 900)
+json.dump(r, open(out, "w"), indent=1)
+print(f"[runner] probe: answered {r['answered']}/{r['prompts']}, complete {r['complete']}")
+sys.exit(0 if r["complete"] else 1)
+PY
+        local rc=${PIPESTATUS[0]}
+        stop_server || return 1
+        [ "$rc" = 0 ] || { log "probe: boot $i: the probe did not complete"; return 1; }
+    done
+    "$PY" - "$ARBOR/arbor/measure/short_prompts.py" "$p" "$n" <<'PY' | tee -a "$LOGS/runner.log"
+import importlib.util, itertools, json, statistics, sys
+mod, p, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+spec = importlib.util.spec_from_file_location("short_prompts", mod)
+sp = importlib.util.module_from_spec(spec); spec.loader.exec_module(sp)
+runs = {i: json.load(open(f"{p}/boot_{i}/probe.json")) for i in range(1, n + 1)}
+def half(doc, mode):
+    return {**doc, "outputs": [o for o in doc["outputs"] if o["id"].startswith(mode[0])]}
+pairs = []
+for a, b in itertools.combinations(sorted(runs), 2):
+    pairs.append({"boots": [a, b], **{m: sp.compare(half(runs[a], m), half(runs[b], m))["differ"]
+                                     for m in (sp.SEQUENTIAL, sp.BATCHED)}})
+seq = [x[sp.SEQUENTIAL] for x in pairs]
+doc = {"generator": sp.GENERATOR, "boots": n, "pairs": pairs,
+       "sequential_differ": {"min": min(seq), "max": max(seq), "mean": round(statistics.mean(seq), 2)} if seq else None}
+json.dump(doc, open(f"{p}/summary.json", "w"), indent=1)
+print(f"[runner] probe: {n} boots, {len(pairs)} pairs; sequential prompts answered differently: {doc['sequential_differ']}")
+PY
+    OUT=$p/boot_$n; TAG=probe
+    phase_record 0 0
+}
+
 measure() {   # measure <tag> <duration_s> <gsm8k_questions>: one AgentX run at the cell's CONC
     PHASE_T0=$(date -u +%FT%TZ)
     [ -f "$CELL_DIR/$1/agg.json" ] && { log "$1: $CELL_DIR/$1 already has a result"; return 1; }
@@ -950,6 +998,8 @@ case "$MODE" in
     after) run_phase fetch fetch; run_phase prepare prepare; run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
     # accuracy as CI's evals take it (arbor-continuous, 2026-12-03): the pristine recipe, or a kept tree applied in prepare
     accept) run_phase fetch fetch; run_phase prepare prepare; run_phase accept accept accept "$NQ_FULL" ;;
+    # the short-prompt probe on PROBE_BOOTS fresh processes of one tree (pristine, or a kept tree applied in prepare)
+    probe) run_phase fetch fetch; run_phase prepare prepare; run_phase probe probe_boots ;;
     *) die "unknown MODE '$MODE'" ;;
 esac
 echo done > "$CELL_DIR/state"; PHASE=end; log "cell $CELL: all phases done"
