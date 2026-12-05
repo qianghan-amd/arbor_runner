@@ -1,0 +1,181 @@
+{
+  "schema_version": 2,
+  "model": "muse_spark",
+  "target": {
+    "key": "c16_tput",
+    "conc": 16,
+    "direction": "max",
+    "primary_metric_path": "metrics.total_tput_tps",
+    "primary_metric_per_gpu_path": "metrics.tput_per_gpu",
+    "secondary_metric_path": "metrics.e2e_norm_intvty.p50"
+  },
+  "host": {
+    "framework": "sglang",
+    "tp": 4,
+    "ep": 4,
+    "dcp": 1,
+    "num_gpus": 4,
+    "recipe_sh": null,
+    "recipe_point": null,
+    "model_path": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+    "server_flags": "--attention-backend aiter --page-size 16 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.85 --max-running-requests 128 --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Muse-Spark-Open-DFlash2 --speculative-draft-attention-backend triton --speculative-num-draft-tokens 8 --reasoning-parser muse --tool-call-parser muse --watchdog-timeout 1800 --enable-metrics --tensor-parallel-size 4 --expert-parallel-size 4",
+    "server_env": {
+      "HF_HUB_OFFLINE": "1",
+      "MUSE_MOE_BACKEND": "flydsl",
+      "PYTHONNOUSERSITE": "1",
+      "SGLANG_TIMEOUT_KEEP_ALIVE": "900",
+      "SGLANG_USE_AITER": "1",
+      "SGLANG_USE_AITER_UNIFIED_ATTN": "1",
+      "SGLANG_SIMULATE_ACC_LEN": "4.05",
+      "SGLANG_SIMULATE_ACC_METHOD": "match-expected",
+      "SGLANG_SIMULATE_ACC_TOKEN_MODE": "real-draft-token",
+      "MODEL_PREFIX": "musespark",
+      "FRAMEWORK": "sglang",
+      "IMAGE": "lmsysorg/sglang-rocm:muse-spark-open",
+      "TP": "4",
+      "EP_SIZE": "4",
+      "PRECISION": "fp4",
+      "DP_ATTENTION": "false",
+      "KV_OFFLOADING": "none",
+      "SPEC_DECODING": "draft_model",
+      "PP_SIZE": "1",
+      "DCP_SIZE": "1",
+      "PCP_SIZE": "1",
+      "HF_HUB_CACHE": "/hf-hub",
+      "INFMAX_CONTAINER_WORKSPACE": "/workspace/InferenceX",
+      "AIPERF_DATASET_MMAP_CACHE_DIR": "/aiperf_mmap_cache",
+      "WEKA_LOADER_OVERRIDE": "semianalysis_cc_traces_weka_062126_256k"
+    }
+  },
+  "fingerprint": {
+    "source_type": "agentx_ci",
+    "image": "lmsysorg/sglang-rocm:muse-spark-open",
+    "image_digest": "sha256:72065dfc0b87818ab415f96c0fc08848233d25f22b002ac8f28c33fad6ec82a4",
+    "local_mirror_path": null,
+    "ci_commit": "8a76a78e410a412b74c43ebcb969a1bd2fa7549f",
+    "ci_run_id": "38877885539",
+    "ci_commit_date": "2026-10-16",
+    "recipe_fingerprint": "af3946cbf5113787fc75661cedf765c796a6aecb9a0aad034e00dc736e1641b9"
+  },
+  "epoch_id": "muse_spark__c16_tput__8a76a78e41_11ba158f_simal",
+  "health": {
+    "ci_artifact_available": true,
+    "image_available": null,
+    "local_mirror_exists": false,
+    "checked_at": null
+  },
+  "verification": {
+    "ci_verified": true,
+    "unverified_against_ci": false,
+    "structural": {
+      "status": "pass",
+      "checked_at": "2026-12-05T14:28:49Z",
+      "detail": "matches CI's bmk record (bmk_agentic_musespark_tp4_conc16_kvnone_spec-draft_model_fp4_sglang_tp4-pp1-dcp1-pcp1-ep4-dpafalse_disagg-false-6f57061d8e679c61c1e1)"
+    },
+    "numeric": {
+      "status": "pass",
+      "checked_at": "2026-12-05T14:28:49Z",
+      "ci_artifact": "SemiAnalysisAI/InferenceX/actions/artifacts/12043960360",
+      "ci_value": 49176.28435,
+      "measured_value": 50133.5135,
+      "delta_pct": 1.947,
+      "tolerance_pct": 3.0
+    }
+  },
+  "measured": {
+    "date": "2026-12-05T14:02:05Z",
+    "cluster": "slurm",
+    "node": "crsuse2-m2m-v3-128",
+    "job": "374644",
+    "replays": 1,
+    "duration_s": 3600,
+    "bench_client_commit": "8a76a78e410a412b74c43ebcb969a1bd2fa7549f",
+    "arbor_commit": "619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d"
+  },
+  "metrics": {
+    "total_tput_tps": 50133.5135,
+    "tput_per_gpu": 12533.37838,
+    "intvty": {
+      "p50": 63.79176,
+      "p90": 31.88403,
+      "p95": 24.71247
+    },
+    "e2e_norm_intvty": {
+      "p50": 48.14807,
+      "p90": 21.14686,
+      "p95": 13.75684
+    },
+    "gsm8k": {
+      "flexible_extract": null,
+      "strict_match": null,
+      "accuracy": null,
+      "num_questions": null
+    }
+  },
+  "ceiling": {
+    "metrics": {
+      "total_tput_tps": 50133.5135,
+      "tput_per_gpu": 12533.37838,
+      "intvty": {
+        "p50": 63.79176,
+        "p90": 31.88403,
+        "p95": 24.71247
+      },
+      "e2e_norm_intvty": {
+        "p50": 48.14807,
+        "p90": 21.14686,
+        "p95": 13.75684
+      },
+      "gsm8k": {
+        "flexible_extract": null,
+        "strict_match": null,
+        "accuracy": null,
+        "num_questions": null
+      }
+    },
+    "source": {
+      "kind": "pristine_before",
+      "ref": "runs/20261205-110118_619dd4ce_baseline-muse_spark__c16_tput__ci38877885539",
+      "date": "2026-12-05T14:02:05Z",
+      "cluster": "slurm",
+      "node": "crsuse2-m2m-v3-128",
+      "job": "374644"
+    }
+  },
+  "artifacts": {
+    "bench_output": "runs/20261205-110118_619dd4ce_baseline-muse_spark__c16_tput__ci38877885539/muse_spark__c16_tput/before/bench_output.json",
+    "agg_json": "runs/20261205-110118_619dd4ce_baseline-muse_spark__c16_tput__ci38877885539/muse_spark__c16_tput/before/agg.json",
+    "gsm8k_log": null
+  },
+  "provenance": {
+    "_source": "make_baseline.py draft from InferenceX CI run 38877885539",
+    "host.server_env.WEKA_LOADER_OVERRIDE": "runs/drafts/muse_spark__c16_tput__ci38877885539/ci_commands.txt: CI aiperf --public-dataset semianalysis_cc_traces_weka_062126_256k; Arbor 619dd4ce bench_agentx.sh defaults it to the uncapped loader, which client 8a76a78e41 honors (registration run 20261205-100526 failed offline on the uncapped corpus)",
+    "acceptance": "simulated (golden AL 4.05; SGLANG_SIMULATE_ACC_LEN=4.05)",
+    "acceptance_real_evidence": "evidence/2026-12-02_musespark_24h_baselines/",
+    "acceptance_length_measured": "4.0419 (accepted 1231649 / verifications 404893; before/acceptance.json)"
+  },
+  "superseded_by": null,
+  "data_quality_warning": null,
+  "launch": {
+    "model_id": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+    "model_rev": "c7bc74fd64371315a091bc15f9723882eead0dc1",
+    "draft_id": "RadixArk/Muse-Spark-Open-DFlash2",
+    "draft_rev": "46c90f412549c472941a68382d91a99e5e6372a0",
+    "corpus_id": "semianalysisai/cc-traces-weka-062126-256k",
+    "corpus_rev": "8fecd2fc56694469f758f0afbbb6335ad3043740",
+    "served_model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+    "workspace_root": "/sgl-workspace/sglang",
+    "editable_packages": null,
+    "gpu_ids": "0,1,2,3",
+    "concurrency": 16,
+    "num_prompts": null,
+    "bench_timeout_s": null,
+    "gsm8k": {
+      "tool": "sglang_few_shot",
+      "num_questions": 1319,
+      "concurrency": 64
+    },
+    "missing": [],
+    "source": "InferenceX CI run 38877885539 (bmk_agentic_musespark_tp4_conc16_kvnone_spec-draft_model_fp4_sglang_tp4-pp1-dcp1-pcp1-ep4-dpafalse_disagg-false-6f57061d8e679c61c1e1) + env/launch copied from muse_spark__c16_tput__8a76a78e41_11ba158f"
+  }
+}
