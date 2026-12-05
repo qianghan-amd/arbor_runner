@@ -1,0 +1,83 @@
+"""deploy/arbor-ci-01/test_poll.py: which heads it tests, the base it gives, and one run through a stand-in ci-test.sh
+(offline: local git repositories)."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from arbor_ab import REPO_ROOT
+from test_runner_sh import BASH
+
+sys.path.insert(0, str(REPO_ROOT / "deploy" / "arbor-ci-01"))
+import test_poll as tp  # noqa: E402
+
+
+def git(cwd, *a, email="dev@example.com"):
+    # the author through the environment: a pre-commit hook exports GIT_AUTHOR_EMAIL, which beats `-c user.email`
+    env = {**os.environ, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_EMAIL": email,
+           "GIT_AUTHOR_NAME": "dev", "GIT_COMMITTER_NAME": "dev"}
+    return subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True, text=True,
+                          env=env).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "src"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main")
+    (r / "a.txt").write_text("1\n")
+    git(r, "add", "-A")
+    git(r, "commit", "-q", "-m", "one")
+    git(r, "checkout", "-q", "-b", "qiang-branch")
+    (r / "a.txt").write_text("2\n")
+    git(r, "commit", "-q", "-am", "two", email="qiangh@amd.com")
+    git(r, "checkout", "-q", "-b", "other-branch", "main")
+    (r / "b.txt").write_text("x\n")
+    git(r, "add", "-A")
+    git(r, "commit", "-q", "-m", "other", email="someone@example.com")
+    git(r, "checkout", "-q", "main")
+    return r
+
+
+def test_pick_tests_main_and_the_listed_authors_branches_only(repo, tmp_path):
+    src = {"name": "S", "url": repo.as_posix(), "refs": ["refs/heads/main"], "branch_authors": ["QiangH@amd.com"]}
+    m = tp.mirror(tmp_path / "root", src)
+    want = tp.pick(m, src, tp.heads(m))
+    assert sorted(want) == ["refs/heads/main", "refs/heads/qiang-branch"]      # other-branch: another author
+
+
+def test_base_is_the_last_tested_head_else_the_merge_base_with_main(repo, tmp_path):
+    src = {"name": "S", "url": repo.as_posix()}
+    m = tp.mirror(tmp_path / "root", src)
+    h = tp.heads(m)
+    main, qb = h["refs/heads/main"], h["refs/heads/qiang-branch"]
+    assert tp.base_for(m, "refs/heads/qiang-branch", qb, None, "refs/heads/main") == main
+    assert tp.base_for(m, "refs/heads/qiang-branch", qb, main, "refs/heads/main") == main   # last tested, an ancestor
+    assert tp.base_for(m, "refs/heads/main", main, None, "refs/heads/main") == f"{main}~1"
+
+
+@pytest.mark.skipif(BASH is None or os.name == "nt", reason="the poll itself runs on Linux (fcntl)")
+def test_poll_runs_each_new_head_once_and_skips_actions_sources(repo, tmp_path):
+    stub = tmp_path / "ci-test.sh"
+    stub.write_text('#!/bin/bash\nmkdir -p "$2"; echo "$1 $3" >> "$CALLS"\n'
+                    'echo \'{"status": "pass", "counts": {"passed": 3}}\' > "$2/result.json"\n')
+    cfg = tmp_path / "sources.json"
+    cfg.write_text(json.dumps({"sources": [
+        {"name": "S", "url": repo.as_posix(), "refs": ["refs/heads/main"], "via": "timer"},
+        {"name": "T", "url": repo.as_posix(), "refs": ["refs/heads/main"], "via": "actions"}]}))
+    root = tmp_path / "root"
+    env = {**os.environ, "CALLS": str(tmp_path / "calls")}
+    cmd = [sys.executable, str(REPO_ROOT / "deploy" / "arbor-ci-01" / "test_poll.py"), "--config", str(cfg),
+           "--root", str(root), "--ci-test", str(stub)]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "T: via actions: skipped" in p.stdout
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+    hist = [json.loads(l) for l in (root / "state" / "history.jsonl").read_text().splitlines()]
+    assert [(h["source"], h["status"]) for h in hist] == [("S", "pass")]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env)                     # nothing new: no second run
+    assert p.returncode == 0 and len((tmp_path / "calls").read_text().splitlines()) == 1
+    assert not list((root / "work").glob("*"))                                          # worktrees removed
