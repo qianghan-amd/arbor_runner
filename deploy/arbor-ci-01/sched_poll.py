@@ -3,10 +3,12 @@
 
     sched_poll.py --repo /srv/arbor-ci/arbor-ab-system
 
-For every run this machine submitted (runs/<run_id>/run_config.json with `submitted`, no `.done` marker): poll it
-(scripts/poll_status.py --resubmit-preempted: states, result files fetched home, a preempted cell submitted again), and
-once every cell has ended, write its report (scripts/generate_report.py) and mark it `.done`. A run is followed here or
-by an agent, never both (plan v3 P6: one writer per run): a run with a `.followed-elsewhere` marker is skipped.
+For every run handed to this machine (runs/<run_id>/ with a `.follow-here` marker, `submitted` in run_config.json, no
+`.done` marker): poll it (scripts/poll_status.py --resubmit-preempted: states, result files fetched home, a preempted
+cell submitted again), and once every cell has ended, write its report (scripts/generate_report.py) and mark it `.done`.
+Opt-in: a run is followed here or by an agent, never both (plan v3 P6: one writer per run). Whoever submits a run on
+this machine writes `.follow-here` into its run dir. Runs committed to the repo (submitted elsewhere, often long
+ended) have no marker and are never touched: the first install, with an opt-out marker, polled two of them.
 """
 import argparse
 import json
@@ -15,6 +17,19 @@ import sys
 from pathlib import Path
 
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
+MARK = ".follow-here"
+
+
+def followed(repo):
+    """The run dirs this machine follows: marked `.follow-here`, submitted, not `.done`."""
+    out = []
+    for m in sorted((repo / "runs").glob(f"*/{MARK}")):
+        rd = m.parent
+        if (rd / ".done").exists() or not (rd / "run_config.json").is_file():
+            continue
+        if json.loads((rd / "run_config.json").read_text()).get("submitted"):
+            out.append(rd)
+    return out
 
 
 def main():
@@ -23,13 +38,7 @@ def main():
     args = ap.parse_args()
     py = args.repo / ".venv" / "bin" / "python"
     worst = 0
-    for rc_path in sorted((args.repo / "runs").glob("*/run_config.json")):
-        rd = rc_path.parent
-        if (rd / ".done").exists() or (rd / ".followed-elsewhere").exists():
-            continue
-        rc = json.loads(rc_path.read_text())
-        if not rc.get("submitted"):
-            continue
+    for rd in followed(args.repo):
         p = subprocess.run([str(py), "scripts/poll_status.py", "--run-dir", str(rd), "--resubmit-preempted"],
                            cwd=args.repo, capture_output=True, text=True, timeout=1200)
         print(f"{rd.name}: poll rc={p.returncode}\n{p.stdout.strip()[-2000:]}")

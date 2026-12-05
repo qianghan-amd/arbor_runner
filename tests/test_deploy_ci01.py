@@ -12,7 +12,22 @@ from arbor_ab import REPO_ROOT
 from test_runner_sh import BASH
 
 sys.path.insert(0, str(REPO_ROOT / "deploy" / "arbor-ci-01"))
+import sched_poll as sp  # noqa: E402
 import test_poll as tp  # noqa: E402
+
+
+def test_sched_poll_follows_only_the_runs_marked_follow_here(tmp_path):
+    def run(name, submitted=True, *marks):
+        rd = tmp_path / "runs" / name
+        rd.mkdir(parents=True)
+        (rd / "run_config.json").write_text(json.dumps({"submitted": submitted}))
+        for m in marks:
+            (rd / m).write_text("")
+    run("a-committed-elsewhere")                                   # no marker: never touched
+    run("b-here", True, ".follow-here")
+    run("c-here-done", True, ".follow-here", ".done")
+    run("d-here-not-submitted", False, ".follow-here")
+    assert [rd.name for rd in sp.followed(tmp_path)] == ["b-here"]
 
 
 def git(cwd, *a, email="dev@example.com"):
