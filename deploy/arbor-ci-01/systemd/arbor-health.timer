@@ -1,0 +1,10 @@
+[Unit]
+Description=Arbor CI: health check every 20 min
+
+[Timer]
+OnBootSec=7min
+OnUnitInactiveSec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

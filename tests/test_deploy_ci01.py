@@ -12,8 +12,54 @@ from arbor_ab import REPO_ROOT
 from test_runner_sh import BASH
 
 sys.path.insert(0, str(REPO_ROOT / "deploy" / "arbor-ci-01"))
+import health as hc  # noqa: E402
 import sched_poll as sp  # noqa: E402
 import test_poll as tp  # noqa: E402
+
+
+def fake(answers):
+    """A stand-in for health.sh: the first key found in the joined argv picks (rc, stdout, stderr)."""
+    def run(argv, timeout=60):
+        s = " ".join(argv)
+        return next((v for k, v in answers.items() if k in s), (1, "", "no answer"))
+    return run
+
+
+def test_health_login_nfs_and_unit_levels():
+    cfg = {**hc.DEFAULTS, "login_hosts": ["a", "b"]}
+    assert hc.check_login(cfg, fake({" a true": (0, "", "")})) == ("warn", "down: b", "a")
+    assert hc.check_login(cfg, fake({}))[0] == "crit"
+    df = "Filesystem 1024-blocks Used Available Capacity Mounted\nnfs 1 1 {} 100% /shared_nfs"
+    assert hc.check_nfs(cfg, "a", fake({"df": (0, df.format(int(0.79 * 1024 ** 3)), "")})) == ("crit", "0.79 TB free")
+    assert hc.check_nfs(cfg, "a", fake({"df": (0, df.format(7 * 1024 ** 3), "")}))[0] == "warn"
+    assert hc.check_nfs(cfg, None) == ("warn", "not checked: no login host")
+    show = "Result={}\nActiveState={}\nExecMainExitTimestamp=@{}"
+    assert hc.check_unit("u", 30, fake({"show": (0, show.format("exit-code", "inactive", 1000), "")}))[0] == "crit"
+    assert hc.check_unit("u", 30, fake({"show": (0, show.format("success", "activating", 1000), "")})) == ("ok", "running")
+    assert hc.check_unit("u", 30, fake({"show": (0, show.format("success", "inactive", 1000), "")}), now=1000 + 45 * 60) \
+        == ("crit", "last run ended 45 min ago")
+
+
+def test_health_alerts_once_per_level_change_and_on_a_test_regression(tmp_path):
+    hist = tmp_path / "history.jsonl"
+    hist.write_text(json.dumps({"source": "Arbor", "ref": "r", "sha": "a" * 40, "status": "pass", "previous_status": None})
+                    + "\n")
+    seen, regs = hc.test_regressions(hist, 0)
+    assert (seen, regs) == (1, [])
+    with open(hist, "a") as f:
+        f.write(json.dumps({"source": "Arbor", "ref": "r", "sha": "b" * 40, "status": "fail", "previous_status": "pass"})
+                + "\n")
+    seen, regs = hc.test_regressions(hist, seen)
+    assert seen == 2 and [r["sha"][0] for r in regs] == ["b"]
+    root = tmp_path / "root"
+    (root / "state").mkdir(parents=True)
+    doc, out = hc.record(root, {"nfs": ("crit", "0.79 TB free"), "srv": ("ok", "1 % used")})
+    assert [(a["key"], a["previous"], a["level"]) for a in out] == [("nfs", "ok", "crit")]
+    (root / "state" / "health.json").write_text(json.dumps(doc))
+    _, out = hc.record(root, {"nfs": ("crit", "0.70 TB free"), "srv": ("ok", "1 % used")})
+    assert out == []                                                       # no repeat while the level stays
+    lines = (root / "alerts" / "alerts.jsonl").read_text().splitlines()
+    assert len(lines) == 1
 
 
 def test_sched_poll_follows_only_the_runs_marked_follow_here(tmp_path):

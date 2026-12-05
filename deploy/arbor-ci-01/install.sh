@@ -25,10 +25,13 @@ chown arbortest:arbortest /srv/arbor-test/gitconfig
 install -d -m 755 /etc/arbor-ci
 [ -f /etc/arbor-ci/test-sources.json ] || install -m 644 "$here/test-sources.json" /etc/arbor-ci/test-sources.json
 # scheduler (arborci)
-install -d -o arborci -g arborci -m 750 /srv/arbor-ci/bin
-install -o root -g arborci -m 755 "$here/sched_poll.py" /srv/arbor-ci/bin/
+install -d -o arborci -g arborci -m 750 /srv/arbor-ci/bin /srv/arbor-ci/state /srv/arbor-ci/alerts
+install -o root -g arborci -m 755 "$here/sched_poll.py" "$here/health.py" /srv/arbor-ci/bin/
+# health (P8): arborci reads the CPU test history as a member of group arbortest (the test account's key stays 600)
+usermod -aG arbortest arborci
+[ -f /etc/arbor-ci/health.json ] || echo '{}' > /etc/arbor-ci/health.json    # {} = health.py's defaults
 # units
 install -m 644 "$here"/systemd/*.service "$here"/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now arbor-test.timer arbor-poll.timer
+systemctl enable --now arbor-test.timer arbor-poll.timer arbor-health.timer
 systemctl list-timers 'arbor-*' --no-pager

@@ -1,0 +1,17 @@
+# arbor-ci-01 health check (plan v3 P7 arbor-health.timer, P8 alerts): levels in /srv/arbor-ci/state/health.json, a
+# changed level appended to /srv/arbor-ci/alerts/alerts.jsonl; as arborci (ssh to the login hosts with its key).
+[Unit]
+Description=Arbor CI: health check (login hosts, NFS, /srv, timers, CPU test regressions)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=arborci
+Group=arborci
+ExecStart=/usr/bin/python3 /srv/arbor-ci/bin/health.py --config /etc/arbor-ci/health.json --root /srv/arbor-ci
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/arbor-ci
