@@ -318,6 +318,8 @@ def test_cancel_script_marks_the_state(tmp_path):
     b.mkdir()
     (b / "squeue").write_bytes(b"#!/bin/bash\ncase \"$*\" in *%T*) echo PENDING;; esac\nexit 0\n")
     (b / "scancel").write_bytes(b"#!/bin/bash\nexit 0\n")
+    for f in ("squeue", "scancel"):
+        (b / f).chmod(0o755)   # Linux runs PATH stubs only when executable (arbor-ci-01, 2026-12-05)
     for start, end in (("before", "cancelled"), ("done", "done")):
         cell = tmp_path / f"c_{start}"
         cell.mkdir()
