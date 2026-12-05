@@ -141,6 +141,13 @@ def main():
                          + f"; kept tree of run {kept.get('run_id')} (campaign on {', '.join(kept.get('nodes') or []) or '?'}"
                          "; cross-node noise vs its before)" + al_txt(d / "after", record)))
             continue
+        if rc.get("mode") == "probe":   # the short-prompt probe on fresh processes of one tree (runner.sh probe_boots)
+            s = read_json(d / "probe" / "summary.json")
+            kept = read_json(d / "kept" / "run.json")
+            rows.append((model, target, "probe (short prompts)", "no result (see logs/runner.log)" if not s else
+                         f"{s['boots']} boots, {len(s['pairs'])} pairs; sequential prompts answered differently "
+                         f"{s['sequential_differ']}; {'kept tree of run ' + kept.get('run_id', '?') if kept else 'pristine'}"))
+            continue
         if rc.get("mode") == "accept":   # GSM8K alone, real acceptance, CI's eval (runner.sh accept; 2026-12-03)
             log = d / "accept" / "gsm8k.log"
             g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines()) \

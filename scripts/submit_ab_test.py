@@ -122,9 +122,9 @@ def manifest_files(d):
 
 def kept_tree_problems(kept, record, mode):
     """Why a target's kept_tree (a folder of branch kept-trees, scripts/export_kept_tree.py) cannot be measured."""
-    if mode not in ("after", "accept"):
-        return [f"kept_tree is for mode after or accept, not {mode}"]
-    if not kept and mode == "accept":
+    if mode not in ("after", "accept", "probe"):
+        return [f"kept_tree is for mode after, accept or probe, not {mode}"]
+    if not kept and mode in ("accept", "probe"):
         return []                            # mode accept without a kept tree: the pristine recipe
     if not kept:
         return ["mode after needs the target's kept_tree (a kept-tree/<run>/<cell> folder of branch kept-trees)"]
@@ -246,6 +246,11 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                               or not isinstance(bench.get("restart_each", False), bool)):
         sys.exit("bench: {concurrencies: [N, ...], duration_s: S, restart_each: true|false} "
                  "(all optional; positive integers)")
+    probe = req.get("probe")
+    if mode == "probe" and not (isinstance(probe, dict) and set(probe) <= {"boots", "prompts"} and probe.get("prompts")
+                                and isinstance(probe.get("boots", 4), int) and 2 <= probe.get("boots", 4) <= 12
+                                and Path(probe["prompts"]).is_file()):
+        sys.exit("mode probe needs probe: {prompts: <a session's short_prompts/prompts.json>, boots: 2..12 (default 4)}")
     max_attempts = req.get("max_attempts", 3)
     if not (isinstance(max_attempts, int) and not isinstance(max_attempts, bool) and 1 <= max_attempts <= 20):
         sys.exit(f"max_attempts: an integer 1..20 (attempts of a cell in all), got {max_attempts!r}")
@@ -272,7 +277,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
         why = why or (["no baseline record"] if r is None else render.check_runnable(r))
         if t.get("weights_path") and not str(t["weights_path"]).startswith("/"):
             why.append(f"weights_path {t['weights_path']!r} must be an absolute path on the node")
-        if r is not None and (t.get("kept_tree") or mode in ("after", "accept")):
+        if r is not None and (t.get("kept_tree") or mode in ("after", "accept", "probe")):
             for k in kept_list(t) or [None]:
                 why += kept_tree_problems(k, r, mode)
             if t.get("kept_launch", "own") not in ("own", "record"):
@@ -320,6 +325,7 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                               weights_path=t.get("weights_path"), skip_gsm8k=skip_gsm8k,
                               arbor_launcher=not req.get("arbor_standalone"), objective=req.get("objective"),
                               bench=bench, max_attempts=max_attempts, gsm8k_tool=gsm8k_tool,
+                              probe_boots=(probe or {}).get("boots", 4),
                               resume=resume, resume_time=resume_time)
         write(cdir / "cell.env", render.env_file(env))
         if t.get("kept_tree"):   # staged with the cell: runner.sh apply_kept (prepare) applies it in the container
@@ -336,7 +342,10 @@ def submit(req, request_file, backend, clone, gateway_needed=True, dry_run=False
                                                                             goal=req.get("goal"),
                                                                             agent_model=req.get("agent_model")),
                                      indent=2) + "\n")
-        wall = render.job_minutes(mode, minutes, r, bench)
+        wall = render.job_minutes(mode, minutes, r, bench, probe_boots=(probe or {}).get("boots", 4))
+        if mode == "probe":   # the same prompt ids in every boot (runner.sh probe_boots)
+            (cdir / "probe").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(probe["prompts"], cdir / "probe" / "prompts.json")
         jname, jtext = backend.job_script(rcdir, f"ab-{cell}"[:40], wall, exclude=tuple(req.get("exclude_nodes") or ()),
                                           options=req.get("backend_options"))
         write(cdir / jname, jtext)

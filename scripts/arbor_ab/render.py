@@ -20,7 +20,7 @@ P90_OBJECTIVE = "P90 interactivity"                          # arbor/objective.p
 # (Muse Spark v1, 2026-12-01: cross-node noise applies to that comparison).
 # after: the after of a campaign that ran elsewhere, on any node: its saved kept tree (target `kept_tree`, a folder of
 # branch kept-trees) applied to the image's framework tree in prepare (runner.sh apply_kept); cross-node noise applies.
-MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after", "after", "accept")
+MODES = ("campaign", "full", "smoke", "campaign_smoke", "baseline", "bench", "campaign_after", "after", "accept", "probe")
 BENCH_DEFAULT_DURATION_S = 600
 CAMPAIGN_MODES = ("campaign", "full", "campaign_smoke", "campaign_after")
 
@@ -125,7 +125,7 @@ def opt_objective(record):
 
 def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, arbor_tar, arbor_tar_sha256, weights_path=None,
              skip_gsm8k=False, arbor_launcher=True, objective=None, bench=None, max_attempts=3, gsm8k_tool=None,
-             resume="any", resume_time="wall"):
+             resume="any", resume_time="wall", probe_boots=4):
     """Shell variables for scripts/runner/runner.sh (written as cell.env). weights_path: optional pre-downloaded weights
     of the served model on the node (request `weights_path`); fetch.py checks them against the pin and links them."""
     h, lau, fp = record["host"], record["launch"], record["fingerprint"]
@@ -172,6 +172,8 @@ def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, a
         # runner.sh resume_or_start_over (Qiang 2026-12-03): request `resume` any (default) | same_node | never, and
         # `resume_time` wall (default: a break costs its time) | budget (Arbor's deadline moves by the time lost)
         "RESUME": resume, "RESUME_TIME": resume_time,
+        # mode probe: fresh server processes of one tree, each probed with Arbor's short-prompt probe (request probe.boots)
+        "PROBE_BOOTS": str(probe_boots),
     }
 
 
@@ -187,7 +189,7 @@ def bench_concurrencies(record, bench):
     return list(dict.fromkeys(concs))
 
 
-def job_minutes(mode, minutes, record, bench=None):
+def job_minutes(mode, minutes, record, bench=None, probe_boots=None):
     """Wall clock the cell's job needs (the backend turns it into its own time limit). Fetch <= 60, prepare <= 30, one measurement <= 75 + GSM8K (vLLM C1: 70)."""
     meas = 75 + (75 if record["host"]["framework"] == "vllm" else 10)
     if mode == "smoke":
@@ -203,6 +205,8 @@ def job_minutes(mode, minutes, record, bench=None):
         return 60 + 30 + meas + 30
     if mode == "accept":     # fetch, prepare, a server start (<= 40), the CI eval (timeout 90 min), margin
         return 60 + 30 + 40 + 90 + 20
+    if mode == "probe":      # fetch, prepare, per boot a server start (<= 40) and the probe (<= 15), margin
+        return 60 + 30 + 55 * int(probe_boots or 4) + 20
     if mode == "campaign_after":
         return 60 + 30 + minutes + meas + 60
     return 60 + 30 + 2 * meas + minutes + 60

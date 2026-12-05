@@ -25,7 +25,9 @@ RESULT_FILES = ("state", "phases", "logs/runner.log", "weights.json", "campaign_
                 # the realized speculative acceptance length per measured phase (runner acceptance.py, 2026-12-05)
                 "*/acceptance.json", "bench/c*/acceptance.json",
                 # runner.sh resume_or_start_over: one per resume of the cell
-                "attempts/*/resume.json")
+                "attempts/*/resume.json",
+                # mode probe: each boot's short-prompt answers and the pairwise comparison (runner.sh probe_boots)
+                "probe/summary.json", "probe/*/probe.json")
 
 
 class Backend:
