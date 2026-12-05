@@ -136,3 +136,17 @@ def test_report_baseline_row(tmp_path):
     # mode baseline (before only): Muse Spark v1 read "incomplete | missing ['after']" (2026-12-02)
     out = report_of(tmp_path, "baseline", ["before"])
     assert "| before only | tput/GPU" in out and "incomplete" not in out
+
+
+def test_resumed_cell_gets_a_row(tmp_path):
+    # runner.sh resume_or_start_over writes attempts/<n>/resume.json; the report says where it broke and went on
+    import json as _json
+    import sys as _sys
+    _sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import generate_report
+    a = tmp_path / "attempts" / "1"
+    a.mkdir(parents=True)
+    a.joinpath("resume.json").write_text(_json.dumps({"attempt": 1, "from_node": "n1", "to_node": "n2", "crossed_nodes": True,
+                                                       "broken_phase": "campaign", "checkpoint": "0007"}))
+    rows = generate_report.resumed_rows("m", "t", tmp_path)
+    assert rows[0][2] == "resumed (attempt 1)" and "CROSSED NODES" in rows[0][3] and "checkpoint 0007" in rows[0][3]

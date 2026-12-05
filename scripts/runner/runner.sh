@@ -7,8 +7,8 @@
 # modes:  smoke = fetch, prepare, smoke (600 s AgentX + 200 GSM8K questions)
 #         full  = fetch, prepare, before, campaign, after (3600 s AgentX + full GSM8K each side)
 # state:  <cell_dir>/state holds the phase running now, `done`, or `failed:<phase>`; <cell_dir>/phases/<p>.{start,done}
-#         mark each phase. A restarted job (requeued after preemption, or re-submitted) does not resume: an unfinished
-#         cell moves its earlier attempt to attempts/<n>/ and starts over (start_over below).
+#         mark each phase. A restarted job (requeued after preemption, or re-submitted) resumes a cell that broke in
+#         or after its campaign from Arbor's checkpoint, else it starts over (resume_or_start_over below).
 # output: <cell_dir>/<phase>/{agg.json, bench_output.json, acceptance.json, gsm8k.log, phase.json, launch.json, ...}
 #
 # Sources (each step's proven original): skills/legacy/arbor-ci-campaign-setup/templates/{dl,prepare,ab,campaign}.sh and their
@@ -82,26 +82,70 @@ run_phase() {   # run_phase <name> <function> [args...]: skipped when already do
     date -u +%FT%TZ > "$CELL_DIR/phases/$PHASE.done"; log "$PHASE: done"
 }
 
-# A restart cannot resume. meta64 preempts by QOS with PreemptMode=REQUEUE (job 147783, 2026-11-23: preempted in
-# `after`, requeued on two other nodes; `prepare` was skipped as done, so its container did not exist there). The
-# container, and the campaign's kept tree in it, is gone; the node-local cache may be on another node; before and
-# after on two nodes are not apple-to-apple. So an unfinished cell moves its earlier attempt to attempts/<n>/ and
-# starts over, at most MAX_ATTEMPTS times in all.
-ATTEMPT_PATHS="phases before after smoke bench sessions agent_home arbor campaign_check.json campaign_exit.json logs/campaign.log"
-start_over() {
+# A restart of an unfinished cell. meta64 preempts by QOS with PreemptMode=REQUEUE (job 147783, 2026-11-23: preempted
+# in `after`, requeued on two other nodes; `prepare` was skipped as done, so its container did not exist there). The
+# container, and the campaign's kept tree in it, is gone; the node-local cache may be on another node.
+# Resume (Qiang 2026-12-03, plan reports/2026-12-03_arbor_ci_campaign_resume_plan.md): a cell that broke in its campaign
+# or after it, with an Arbor checkpoint on shared storage, keeps its Arbor session, its Arbor checkout and the other
+# trees' saved diffs; the node work (fetch, prepare) and the broken phase run again; campaign() restores the checkpoint
+# into the new container and Arbor continues the session. Request `resume` (cell.env RESUME): any (default: on this
+# job's node; on another node the BEFORE is measured again there and the cell is marked "crossed nodes", since the
+# campaign's bars were measured on the first), same_node (resume only on the same node, else start over), never.
+# Anything else, or no checkpoint: start over, as before: the attempt goes to attempts/<n>/. MAX_ATTEMPTS bounds both.
+ATTEMPT_PATHS="phases before after smoke bench sessions agent_home arbor kept_trees campaign_check.json campaign_exit.json logs/campaign.log"
+resume_or_start_over() {
     PHASE=restart
     ls "$CELL_DIR/phases"/*.start >/dev/null 2>&1 || return 0          # first attempt
     [ "$(cat "$CELL_DIR/state" 2>/dev/null)" = done ] && return 0
     local n=1 p; while [ -e "$CELL_DIR/attempts/$n" ]; do n=$((n + 1)); done
-    local was; was=$(grep -o 'start on [^ ]*' "$LOGS/runner.log" 2>/dev/null | tail -1 | cut -d' ' -f3)
+    local was now broken why=""
+    was=$(grep -o 'start on [^ ]*' "$LOGS/runner.log" 2>/dev/null | tail -1 | cut -d' ' -f3); now=$(hostname -s)
+    broken=$(cat "$CELL_DIR/state" 2>/dev/null)
     [ "$n" -ge "${MAX_ATTEMPTS:-3}" ] && die "attempt $((n + 1)) of at most ${MAX_ATTEMPTS:-3} (preempted or restarted each time): giving up"
+    case "${RESUME:-any}" in
+        never) why="request resume: never" ;;
+        any|same_node) ;;
+        *) why="unknown resume '${RESUME}'" ;;
+    esac
+    [ -n "$why" ] || [ -f "$CELL_DIR/sessions/full/checkpoints/LATEST" ] || why="no Arbor checkpoint"
+    [ -n "$why" ] || case "$broken" in campaign|restore|after) ;; *) why="it stopped in '$broken', not in or after its campaign" ;; esac
+    [ -n "$why" ] || [ "${RESUME:-any}" != same_node ] || [ "$was" = "$now" ] || why="resume same_node: this job is on $now, the cell was on ${was:-?}"
     mkdir -p "$CELL_DIR/attempts/$n/logs"
-    for p in $ATTEMPT_PATHS; do [ -e "$CELL_DIR/$p" ] && mv "$CELL_DIR/$p" "$CELL_DIR/attempts/$n/$p"; done
-    mkdir -p "$CELL_DIR/phases"
-    log "restart (job ${SLURM_JOB_ID:-none}, restart count ${SLURM_RESTART_COUNT:-?}): attempt $n (on ${was:-?}, stopped" \
-        "in $(cat "$CELL_DIR/state" 2>/dev/null)) moved to attempts/$n/; starting over on $(hostname -s)"
+    if [ -n "$why" ]; then
+        for p in $ATTEMPT_PATHS; do [ -e "$CELL_DIR/$p" ] && mv "$CELL_DIR/$p" "$CELL_DIR/attempts/$n/$p"; done
+        mkdir -p "$CELL_DIR/phases"
+        log "restart (job ${SLURM_JOB_ID:-none}, restart count ${SLURM_RESTART_COUNT:-?}): attempt $n (on ${was:-?}, stopped" \
+            "in $broken) moved to attempts/$n/; starting over on $now ($why)"
+        return 0
+    fi
+    # resume: the node work and the broken phase run again; the session, the Arbor checkout and kept_trees stay
+    local crossed=false; [ "$was" = "$now" ] || crossed=true
+    mkdir -p "$CELL_DIR/attempts/$n/phases"
+    RESUME_AFTER=; [ -f "$CELL_DIR/phases/campaign.done" ] && RESUME_AFTER=1     # the campaign ended in an earlier job
+    for p in fetch prepare restore after; do
+        for f in "$CELL_DIR/phases/$p".*; do [ -e "$f" ] && mv "$f" "$CELL_DIR/attempts/$n/phases/"; done
+    done
+    [ -f "$CELL_DIR/phases/campaign.done" ] || { [ -e "$CELL_DIR/phases/campaign.start" ] && mv "$CELL_DIR/phases/campaign.start" "$CELL_DIR/attempts/$n/phases/"; }
+    [ -e "$CELL_DIR/after" ] && mv "$CELL_DIR/after" "$CELL_DIR/attempts/$n/after"
+    [ -e "$CELL_DIR/campaign_check.json" ] && mv "$CELL_DIR/campaign_check.json" "$CELL_DIR/attempts/$n/"
+    [ -e "$LOGS/campaign.log" ] && mv "$LOGS/campaign.log" "$CELL_DIR/attempts/$n/logs/campaign.log"
+    if [ "$crossed" = true ]; then   # the BEFORE is measured again on this node (before/after stay one node's pair)
+        for p in before smoke bench; do
+            [ -e "$CELL_DIR/$p" ] && mv "$CELL_DIR/$p" "$CELL_DIR/attempts/$n/$p"
+            for f in "$CELL_DIR/phases/$p".*; do [ -e "$f" ] && mv "$f" "$CELL_DIR/attempts/$n/phases/"; done
+        done
+    fi
+    local hb; hb=$(sed -n 's/.*"ts": *"\([^"]*\)".*/\1/p' "$CELL_DIR/sessions/full/heartbeat.json" 2>/dev/null | head -1)
+    printf '{"attempt": %s, "from_node": "%s", "to_node": "%s", "crossed_nodes": %s, "broken_phase": "%s",\n "checkpoint": "%s", "last_heartbeat": "%s", "resumed_at": "%s", "job": "%s", "resume": "%s", "resume_time": "%s"}\n' \
+        "$n" "${was:-?}" "$now" "$crossed" "$broken" "$(cat "$CELL_DIR/sessions/full/checkpoints/LATEST")" "${hb:-?}" \
+        "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-none}" "${RESUME:-any}" "${RESUME_TIME:-wall}" > "$CELL_DIR/attempts/$n/resume.json"
+    RESUMED=$n
+    log "resume (job ${SLURM_JOB_ID:-none}): attempt $n stopped in $broken on ${was:-?}; resuming on $now from Arbor" \
+        "checkpoint $(cat "$CELL_DIR/sessions/full/checkpoints/LATEST")$([ "$crossed" = true ] && echo "; crossed nodes: the BEFORE is measured again here")" \
+        "(attempts/$n/resume.json)"
 }
-start_over
+RESUMED=; RESUME_AFTER=
+resume_or_start_over
 log "node-local copy of this log: $NL_LOG on $(hostname -s)"
 
 # ---- fetch: pinned model / draft / corpus into node-local NVMe ----------------------------------------------------------
@@ -428,7 +472,7 @@ apply_kept() {
           && echo \"kept tree applied: \$(git diff --stat HEAD~1 HEAD | tail -1); framework tree at \$(git rev-parse --short HEAD)\"" \
         | sed 's/^/[runner] /'
     [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: applying tree.patch failed"; return 1; }
-    apply_kept_trees kept || return 1
+    apply_kept_trees kept/trees || return 1
     # more kept trees (arbor-continuous: the cycle's second campaign), merged on the first file by file; a file the
     # 3-way merge cannot settle keeps the first tree's version (merge_apply.py; listed in kept/extra/<n>/merge.json)
     local x n
@@ -439,29 +483,29 @@ apply_kept() {
               $k/extra/$n/merge.json 'kept tree $n' && git add -A && git commit -q --allow-empty -m 'kept tree $n merged'" \
             | sed 's/^/[runner] /'
         [ "${PIPESTATUS[0]}" = 0 ] || { log "kept: merging kept tree $n failed"; return 1; }
-        apply_kept_trees "kept/extra/$n" soft || return 1
+        apply_kept_trees "kept/extra/$n/trees" soft || return 1
     done
     in_c "cd '$WORKSPACE_ROOT' && mkdir -p arbor && cp '$k/kept_arbor_config.json' arbor/config.json && git add -A \
           && git commit -q -m 'kept launch'" || { log "kept: writing the kept launch failed"; return 1; }
     log "kept: launch from kept_arbor_config.json (sha256 $(sha256sum "$CELL_DIR/kept/kept_arbor_config.json" | cut -c1-12))"
 }
 
-# The other editable trees' KEEPs (<kept dir>/trees/, from save_trees): `git diff` in a tree gives paths from its
-# repository's top, so each patch is applied there (a subdirectory's `git apply` would skip what lies outside it).
-# apply_kept_trees <dir under the cell> [soft]: soft (a merged second tree): a patch that does not apply on the first
-# tree's is left out and logged, as a conflicting file is.
+# The other editable trees' KEEPs (a trees.json and its patches, from save_trees): `git diff` in a tree gives paths
+# from its repository's top, so each patch is applied there (a subdirectory's `git apply` would skip what lies outside).
+# apply_kept_trees <trees dir under the cell: kept/trees, kept/extra/<n>/trees, kept_trees (a resumed campaign's own)>
+# [soft]: soft (a merged second tree): a patch that does not apply on the first tree's is left out and logged.
 apply_kept_trees() {
-    local t=$CELL_DIR/$1/trees ct=/workspace/exp/$1/trees path patch
+    local t=$CELL_DIR/$1 ct=/workspace/exp/$1 path patch
     [ -f "$t/trees.json" ] || return 0
     while read -r path patch; do
         patch=${patch%$'\r'}
         if in_c "top=\$(git -C '$path' rev-parse --show-toplevel 2>/dev/null || echo '$path') && cd \"\$top\" \
               && git apply --check '$ct/$patch' && git apply '$ct/$patch'"; then
-            log "kept: tree $path: $1/trees/$patch applied"
+            log "kept: tree $path: $1/$patch applied"
         elif [ "${2:-}" = soft ]; then
-            log "kept: tree $path: $1/trees/$patch does not apply on the first kept tree: left out (conflict)"
+            log "kept: tree $path: $1/$patch does not apply on the first kept tree: left out (conflict)"
         else
-            log "kept: $1/trees/$patch does not apply to $path in the image"; return 1
+            log "kept: $1/$patch does not apply to $path in the image"; return 1
         fi
     done < <("$PY" -c 'import json, sys
 for r in json.load(open(sys.argv[1]))["trees"]:
@@ -761,6 +805,62 @@ PYEOF
     log "campaign: other editable trees: $n moved (kept_trees/trees.json)"
 }
 
+# A resumed cell's Arbor session into this job's new container: `arbor restore` lays the latest checkpoint into the
+# workspace (HEAD rebuilt commit for commit from the checkpoint's bundle, the live arbor/config.json, scratch; refused on
+# another image's root), then the other trees saved during the campaign (kept_trees/, save_trees).
+restore_session() {
+    local out=$CELL_DIR/attempts/${RESUMED:-0}/restore.json cp=$CELL_DIR/sessions/full/checkpoints root
+    # `arbor restore` lays a checkpoint only on a workspace at Arbor's root, clean (arbor/checkpoints.py restore_into;
+    # its root is the repository's first commit, arbor/execute/workspace.py base_commit). A new container is at the
+    # image's own commit with its own edits (resume smoke 2026-12-04: "the workspace is not at its root (HEAD
+    # c722c0a16098, root 9578cb1c63bb, with uncommitted changes)"). So the workspace goes to the root the checkpoint
+    # names first, as `restore --force` would, but without --force: that would also skip the same-image check.
+    root=$("$PY" -c 'import json, sys
+d = sys.argv[1]
+n = open(d + "/LATEST").read().strip()
+n = n if n.endswith(".json") else n + ".json"
+print(((json.load(open(d + "/" + n)).get("history") or {}).get("root")) or "")' "$cp" 2>/dev/null)
+    [ -n "$root" ] || { log "restore: the latest checkpoint names no root commit"; return 1; }
+    in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$root^{commit}' && git reset -q --hard '$root' && git clean -fdq" \
+        || { log "restore: cannot put the workspace at the checkpoint's root $root"; return 1; }
+    log "restore: workspace at the checkpoint's root ${root:0:12} (clean)"
+    (cd "$ARBOR" && "$PY" -m arbor restore --config "$CELL_DIR/arbor_config.json" --json) > "$out" 2>> "$LOGS/restore.err" \
+        || { log "restore: arbor restore failed: $(tail -3 "$LOGS/restore.err" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; return 1; }
+    log "restore: $(tr -d '\n' < "$out" | tr -s ' ' | cut -c1-300)"
+    apply_kept_trees kept_trees || return 1
+}
+
+# The after of a campaign that ended in an earlier job (resume_or_start_over RESUME_AFTER): its kept tree, restored.
+restore_after() {
+    campaign_env || return 1
+    restore_session
+}
+
+# Minutes from now to the resumed campaign's deadline: "<minutes> <new deadline epoch or -> <seconds lost>". Under a
+# host Arbor's deadline is its first start + the budget (arbor/component.py, component.json deadline_epoch), so a break
+# costs its time (resume_time wall); resume_time budget moves the deadline by the time since the last heartbeat.
+campaign_remaining() {
+    "$PY" - "$CELL_DIR/sessions/full/component.json" "$CELL_DIR/sessions/full/heartbeat.json" "${RESUME_TIME:-wall}" \
+        "$CAMPAIGN_MINUTES" <<'PY'
+import datetime as dt, json, sys, time
+comp, hb, how, budget = sys.argv[1:5]
+now = time.time()
+try:
+    last = dt.datetime.strptime(json.load(open(hb))["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+except Exception:
+    last = now
+lost = max(0, int(now - last))
+try:
+    deadline = float(json.load(open(comp))["deadline_epoch"])
+except Exception:
+    print(f"{int(budget)} - {lost}")      # no host deadline: Arbor's own clock.json keeps the spent budget
+    sys.exit(0)
+new = deadline + lost if how == "budget" else None
+left = ((new or deadline) - now) / 60
+print(f"{max(10, int(left))} {int(new) if new else '-'} {lost}")
+PY
+}
+
 campaign() {
     campaign_env || return 1
     analysis_extras
@@ -774,12 +874,28 @@ campaign() {
     # `arbor run` writes its output to node-local disk only (#74, jiawei c9996: the launcher's last lines, its stop
     # signals, exit codes and tracebacks, must survive shared storage that stops taking writes); a copy loop puts it in
     # logs/campaign.log every 30 s, so Arbor never waits on shared storage
+    local minutes=$CAMPAIGN_MINUTES
+    if [ -n "${RESUMED:-}" ] && [ -f "$CELL_DIR/sessions/full/session.json" ]; then   # resume_or_start_over
+        restore_session || return 1
+        local rem; rem=$(campaign_remaining) || { log "campaign: resume: no deadline to resume to"; return 1; }
+        read -r minutes newdl lost <<< "$rem"
+        if [ "$newdl" != - ]; then   # resume_time budget: the time the break took is given back (Arbor inbox `deadline`)
+            (cd "$ARBOR" && "$PY" -m arbor send --config "$CELL_DIR/arbor_config.json" --kind deadline \
+                --body "{\"epoch\": $newdl}" --from arbor-ci-resume) >> "$LOGS/runner.log" 2>&1 \
+                || { log "campaign: resume: the deadline message failed"; return 1; }
+        fi
+        log "campaign: resumed (attempt $RESUMED): Arbor continues its session; ${lost} s since its last heartbeat;" \
+            "${minutes} min to its deadline (resume_time ${RESUME_TIME:-wall})"
+    fi
     ( while :; do cp "$NL_LOG/campaign.log" "$LOGS/campaign.log" 2>/dev/null; sleep 30; done ) &
     local copier=$!
-    (cd "$ARBOR" && timeout --signal=TERM --kill-after=15m "${CAMPAIGN_MINUTES}m" \
+    # the other editable trees' KEEPs are in no Arbor checkpoint: saved every 30 min too, so a resume restores them
+    ( while sleep 1800; do save_trees >/dev/null 2>&1; done ) &
+    local saver=$!
+    (cd "$ARBOR" && timeout --signal=TERM --kill-after=15m "${minutes}m" \
         "$PY" -m arbor run "${ARBOR_FLAGS[@]}" --cooldown 30) > "$NL_LOG/campaign.log" 2>&1
     local rc=$?
-    kill "$copier" 2>/dev/null; cp "$NL_LOG/campaign.log" "$LOGS/campaign.log"
+    kill "$copier" "$saver" 2>/dev/null; cp "$NL_LOG/campaign.log" "$LOGS/campaign.log"
     echo "$rc $(date -u +%FT%TZ)" > "$NL_LOG/arbor_rc"
     log "campaign: arbor run rc=$rc$([ $rc = 124 ] && echo " (stopped by the runner at the ${CAMPAIGN_MINUTES}-min budget)")"
     local ex=$CELL_DIR/sessions/full/exit.json
@@ -807,10 +923,12 @@ campaign() {
 case "$MODE" in
     smoke) run_phase fetch fetch; run_phase prepare prepare; run_phase smoke measure smoke "$DUR_SMOKE" "$NQ_SMOKE" ;;
     full)  run_phase fetch fetch; run_phase prepare prepare; run_phase before measure before "$DUR_FULL" "$NQ_FULL"
-           run_phase campaign campaign; run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
+           run_phase campaign campaign; [ -n "$RESUME_AFTER" ] && run_phase restore restore_after
+           run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
     campaign|campaign_smoke) run_phase fetch fetch; run_phase prepare prepare; run_phase campaign campaign ;;
     # the before ran as its own baseline run; the after must follow the campaign in this job (the kept tree)
     campaign_after) run_phase fetch fetch; run_phase prepare prepare; run_phase campaign campaign
+           [ -n "$RESUME_AFTER" ] && run_phase restore restore_after   # resumed after a campaign that ended earlier
            run_phase after measure after "$DUR_FULL" "$NQ_FULL" ;;
     bench) run_phase fetch fetch; run_phase prepare prepare; run_phase bench bench_sweep ;;
     baseline) run_phase fetch fetch; run_phase prepare prepare; run_phase before measure before "$DUR_FULL" "$NQ_FULL" ;;

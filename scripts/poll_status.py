@@ -6,7 +6,7 @@ word), the runner's state file and finished phases, then (unless --no-fetch) the
 (backends.RESULT_FILES) copied into runs/<run_id>/<cell>/. --extend: a running job below the wall time its cell
 needs gets more, where the backend supports it (plain Slurm lets only an operator raise a limit: meta64 refuses;
 the submit already asks for the full time, so this is only for a job whose need grew). --resubmit-preempted: a cell
-whose job the scheduler preempted is submitted again (at most MAX_RESUBMITS times); its runner moves the earlier
+whose job the scheduler preempted is submitted again (at most MAX_RESUBMITS times); its runner resumes it from its Arbor checkpoint or moves the earlier
 attempt to attempts/<n>/ and starts over (Crusoe burst cancels preempted jobs; 2026-11-24 it preempted every run
 longer than 20 min). Writes runs/<run_id>/status.json. Stateless: run it as often as you like.
 """
@@ -43,11 +43,15 @@ def resubmit_preempted(run_dir, rc, backend, status):
             continue
         if "JobHoldMaxRequeue" in (s.get("raw") or ""):
             backend.cancel(c)   # our own held job: end it first, so the cell never has two jobs
-        ids, err = backend.submit([c])
+        # resume same_node: back to the node it ran on (the runner keeps its BEFORE there); else anywhere, and the
+        # runner resumes or starts over (runner.sh resume_or_start_over)
+        node = s.get("node") if rc.get("resume") == "same_node" else None
+        ids, err = backend.submit([{**c, "sbatch_extra": f"--nodelist={node}"} if node else c])
         if ids and ids[0]:
             c.setdefault("previous_jobs", []).append(c["job_id"])
             c["job_id"] = ids[0]
-            notes[c["cell"]] = f"preempted: resubmitted as job {ids[0]} (the runner starts the cell over)"
+            notes[c["cell"]] = (f"preempted: resubmitted as job {ids[0]}" + (f" on {node}" if node else "")
+                                + f" (the runner resumes the cell or starts it over; resume {rc.get('resume', 'any')})")
         else:
             notes[c["cell"]] = f"preempted; resubmit failed: {(err or '').strip()[-200:]}"
     if notes:

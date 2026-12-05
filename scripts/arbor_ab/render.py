@@ -124,7 +124,8 @@ def opt_objective(record):
 
 
 def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, arbor_tar, arbor_tar_sha256, weights_path=None,
-             skip_gsm8k=False, arbor_launcher=True, objective=None, bench=None, max_attempts=3, gsm8k_tool=None):
+             skip_gsm8k=False, arbor_launcher=True, objective=None, bench=None, max_attempts=3, gsm8k_tool=None,
+             resume="any", resume_time="wall"):
     """Shell variables for scripts/runner/runner.sh (written as cell.env). weights_path: optional pre-downloaded weights
     of the served model on the node (request `weights_path`); fetch.py checks them against the pin and links them."""
     h, lau, fp = record["host"], record["launch"], record["fingerprint"]
@@ -165,9 +166,12 @@ def cell_env(record, run_id, commit, mode, cell_dir, container, minutes, site, a
         "NQ_BENCH": "0" if skip_gsm8k else str(lau["gsm8k"].get("num_questions") or 1319),
         # bench.restart_each: a fresh server for each concurrency (GSM8K on the last one), else one shared server
         "BENCH_RESTART": "1" if (bench or {}).get("restart_each") else "0",
-        # runner.sh start_over: attempts of the cell in all (each preemption or restart starts it over); request
+        # runner.sh resume_or_start_over: attempts of the cell in all (each preemption or restart starts it over); request
         # `max_attempts` raises it where preemption is frequent (Crusoe burst, 2026-11-28: every ~25-35 min)
         "MAX_ATTEMPTS": str(max_attempts),
+        # runner.sh resume_or_start_over (Qiang 2026-12-03): request `resume` any (default) | same_node | never, and
+        # `resume_time` wall (default: a break costs its time) | budget (Arbor's deadline moves by the time lost)
+        "RESUME": resume, "RESUME_TIME": resume_time,
     }
 
 

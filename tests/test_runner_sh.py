@@ -68,8 +68,84 @@ def run(tmp_path, body, env=None):
 
 # ---- start_over -------------------------------------------------------------------------------------------------------
 
-def start_over_body(setup):
-    return attempt_paths() + "\n" + func("start_over") + "\n" + setup + "\nstart_over\necho rc=$?\n"
+def start_over_body(setup, env=""):
+    return (attempt_paths() + "\nRESUMED=; RESUME_AFTER=\n" + func("resume_or_start_over") + "\n" + env + "\n" + setup
+            + "\nresume_or_start_over\necho rc=$? RESUMED=$RESUMED RESUME_AFTER=$RESUME_AFTER\n")
+
+
+CAMPAIGN_BROKE = ("mkdir -p $CELL_DIR/phases $CELL_DIR/before $CELL_DIR/sessions/full/checkpoints $CELL_DIR/arbor "
+                  "$CELL_DIR/kept_trees\n"
+                  "for x in fetch prepare before; do touch $CELL_DIR/phases/$x.start $CELL_DIR/phases/$x.done; done\n"
+                  "touch $CELL_DIR/phases/campaign.start; echo campaign > $CELL_DIR/state; echo c > $LOGS/campaign.log\n"
+                  "echo 0007 > $CELL_DIR/sessions/full/checkpoints/LATEST\n"
+                  "echo '{\"ts\": \"2026-12-03T22:00:00Z\", \"iteration\": 8}' > $CELL_DIR/sessions/full/heartbeat.json\n")
+
+
+def test_resume_on_the_same_node_keeps_the_session_and_the_before(tmp_path):
+    # Qiang 2026-12-03: a campaign that broke resumes from its Arbor checkpoint; same node: BEFORE and bars stay
+    p, cell, log = run(tmp_path, start_over_body(CAMPAIGN_BROKE + "log 'campaign: start on testnode job=1'"))
+    assert "rc=0 RESUMED=1 RESUME_AFTER=" in p.stdout, p.stdout + p.stderr
+    a = cell / "attempts" / "1"
+    assert (cell / "sessions" / "full" / "checkpoints" / "LATEST").exists() and (cell / "arbor").is_dir()
+    assert (cell / "before").is_dir() and (cell / "phases" / "before.done").exists() and (cell / "kept_trees").is_dir()
+    assert not (cell / "phases" / "fetch.done").exists() and (a / "phases" / "prepare.done").exists()   # node work again
+    assert not (cell / "phases" / "campaign.start").exists() and (a / "logs" / "campaign.log").exists()
+    r = json.loads((a / "resume.json").read_text())
+    assert (r["crossed_nodes"], r["from_node"], r["to_node"], r["checkpoint"], r["broken_phase"]) == (
+        False, "testnode", "testnode", "0007", "campaign")
+    assert "resuming on testnode from Arbor checkpoint 0007" in log and "crossed" not in log
+
+
+def test_resume_on_another_node_measures_the_before_again(tmp_path):
+    p, cell, log = run(tmp_path, start_over_body(CAMPAIGN_BROKE + "log 'campaign: start on nodeA job=1'"))
+    assert "rc=0 RESUMED=1" in p.stdout, p.stdout + p.stderr
+    a = cell / "attempts" / "1"
+    assert not (cell / "before").exists() and (a / "before").is_dir() and (a / "phases" / "before.done").exists()
+    assert (cell / "sessions" / "full").is_dir()                               # the campaign continues all the same
+    assert json.loads((a / "resume.json").read_text())["crossed_nodes"] is True
+    assert "crossed nodes: the BEFORE is measured again here" in log
+
+
+def test_resume_same_node_or_never_starts_over(tmp_path):
+    p, cell, log = run(tmp_path, start_over_body(CAMPAIGN_BROKE + "log 'campaign: start on nodeA job=1'", "RESUME=same_node"))
+    assert "rc=0 RESUMED= " in p.stdout and not (cell / "sessions").exists() and "resume same_node" in log
+    p2, cell2, log2 = run(tmp_path / "n", start_over_body(CAMPAIGN_BROKE + "log 'campaign: start on testnode job=1'", "RESUME=never"))
+    assert "rc=0 RESUMED= " in p2.stdout and not (cell2 / "sessions").exists() and "request resume: never" in log2
+
+
+def test_resume_after_a_finished_campaign_restores_before_the_after(tmp_path):
+    setup = CAMPAIGN_BROKE + ("touch $CELL_DIR/phases/campaign.done $CELL_DIR/phases/after.start; mkdir -p $CELL_DIR/after;"
+                              " echo after > $CELL_DIR/state\nlog 'after: start on testnode job=1'")
+    p, cell, _ = run(tmp_path, start_over_body(setup))
+    assert "rc=0 RESUMED=1 RESUME_AFTER=1" in p.stdout, p.stdout + p.stderr
+    assert (cell / "phases" / "campaign.done").exists() and not (cell / "after").exists()
+    assert (cell / "attempts" / "1" / "after").is_dir()
+
+
+def test_campaign_remaining_wall_and_budget(tmp_path):
+    # Arbor's host deadline is first start + budget (component.json): wall keeps it, budget adds the time lost
+    import time as _t
+    now = int(_t.time())
+    s = tmp_path / "cell" / "sessions" / "full"
+    s.mkdir(parents=True)
+    (s / "component.json").write_text(json.dumps({"deadline_epoch": now + 3600}))
+    hb = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(now - 1200))
+    (s / "heartbeat.json").write_text(json.dumps({"ts": hb}))
+    py = f'PY="{sys.executable.replace(os.sep, "/")}"\nCAMPAIGN_MINUTES=1440\n'
+    p, _, _ = run(tmp_path, py + func("campaign_remaining") + "\ncampaign_remaining\nRESUME_TIME=budget campaign_remaining\n")
+    wall, budget = [l.split() for l in p.stdout.strip().splitlines()]
+    assert 58 <= int(wall[0]) <= 60 and wall[1] == "-" and 1195 <= int(wall[2]) <= 1260, p.stdout + p.stderr
+    assert 77 <= int(budget[0]) <= 80 and abs(int(budget[1]) - (now + 3600 + int(budget[2]))) <= 2
+
+
+def test_campaign_resume_path_restores_then_runs_with_the_remaining_time():
+    body = func("campaign")
+    assert body.index("restore_session") < body.index("-m arbor run")
+    assert 'timeout --signal=TERM --kill-after=15m "${minutes}m"' in body and "--kind deadline" in body
+    assert "save_trees >/dev/null" in body and 'kill "$copier" "$saver"' in body
+    assert "apply_kept_trees kept_trees" in func("restore_session") and "arbor restore" in func("restore_session")
+    case = re.search(r"^\s*full\)(.*?);;", RUNNER, re.M | re.S).group(1)
+    assert case.index("run_phase campaign") < case.index("run_phase restore restore_after") < case.index("run_phase after")
 
 
 def test_start_over_first_attempt_moves_nothing(tmp_path):
@@ -399,10 +475,10 @@ def test_apply_kept_trees_applies_each_tree_patch_at_its_repository_top(tmp_path
         {"path": "/opt/flydsl", "start": "3", "kept": "3", "patch": None}]}))   # one line: the runner parses JSON (c1 rebuild)
     stubs = (f'PY="{sys.executable.replace(os.sep, "/")}"\n'
              'in_c() { bash -c "$(echo "$1" | sed "s|/workspace/exp|$CELL_DIR|g")"; }\n')
-    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept; echo rc=$?\n")
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept/trees; echo rc=$?\n")
     assert "rc=0" in p.stdout, p.stdout + p.stderr + log
     assert (repo / "aiter" / "k.py").read_text() == "A = 2\n" and "trees/aiter.patch applied" in log
-    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept; echo rc=$?\n")   # again: refused
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\napply_kept_trees kept/trees; echo rc=$?\n")   # again: refused
     assert "rc=1" in p2.stdout and "does not apply" in log2
 
 
@@ -480,3 +556,54 @@ def test_apply_kept_removes_untracked_rename_targets(tmp_path):
     assert "rc=0" in p.stdout, p.stdout + p.stderr + log
     assert (ws / "num.py").read_text() == "N = 1\n" and not (ws / "old" / "num.py").exists()
     assert "1 untracked file(s) the patch creates were removed" in p.stdout
+
+
+def test_restore_session_puts_the_workspace_at_the_checkpoints_root_first(tmp_path):
+    # resume smoke 2026-12-04: `arbor restore` refused a new container ("the workspace is not at its root (HEAD
+    # c722c0a16098, root 9578cb1c63bb, with uncommitted changes)"): a fresh image tree is at the image's commit with
+    # edits; Arbor's root is the repository's first commit. restore_session resets to the checkpoint's root first.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g = lambda *a: subprocess.run(["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+    g("init", "-q")
+    (ws / "a.py").write_bytes(b"A = 1\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "root")
+    root = g("rev-parse", "HEAD")
+    (ws / "a.py").write_bytes(b"A = 5\n")
+    g("commit", "-q", "-am", "image")
+    (ws / "a.py").write_bytes(b"A = 6\n")                                  # the image's own uncommitted edit
+    (ws / "gen.hip").write_bytes(b"x\n")                                   # an untracked build output
+    cell = tmp_path / "cell"
+    cp = cell / "sessions" / "full" / "checkpoints"
+    cp.mkdir(parents=True)
+    (cp / "LATEST").write_text("0003")
+    (cp / "0003.json").write_text(json.dumps({"history": {"root": root, "head": "h"}}))
+    (cell / "attempts" / "1").mkdir(parents=True)
+    # a stand-in for Arbor's restore with its precondition: HEAD at the root and a clean tree
+    fake = tmp_path / "arbor" / "arbor"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("")
+    (fake / "__main__.py").write_text(
+        "import json, subprocess, sys\n"
+        f"ws = {ws.as_posix()!r}\n"
+        "head = subprocess.run(['git', '-C', ws, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()\n"
+        "dirty = subprocess.run(['git', '-C', ws, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()\n"
+        f"if head != {root!r} or dirty:\n"
+        "    print('[arbor] restore refused: the workspace is not at its root', file=sys.stderr); sys.exit(2)\n"
+        "print(json.dumps({'action': 'restored (exact history)', 'iteration': 3}))\n")
+    stubs = (f'WORKSPACE_ROOT={ws.as_posix()}\nRESUMED=1\nARBOR={(tmp_path / "arbor").as_posix()}\n'
+             f'PY="{sys.executable.replace(os.sep, "/")}"\n'
+             'in_c() { bash -c "$1"; }\n'
+             'git() { command git -c user.email=t@t -c user.name=t "$@"; }; export -f git\n')
+    p, cell, log = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                       + "\nrestore_session; echo rc=$?\n")
+    assert "rc=0" in p.stdout, p.stdout + p.stderr + log
+    assert g("rev-parse", "HEAD") == root and not (ws / "gen.hip").exists() and (ws / "a.py").read_text() == "A = 1\n"
+    assert f"restore: workspace at the checkpoint's root {root[:12]} (clean)" in log and "restored (exact history)" in log
+    # a checkpoint without a root: refused before touching the workspace
+    (cp / "0003.json").write_text(json.dumps({"history": {}}))
+    p2, _, log2 = run(tmp_path, stubs + func("apply_kept_trees") + "\n" + func("restore_session")
+                      + "\nrestore_session; echo rc=$?\n")
+    assert "rc=1" in p2.stdout and "names no root commit" in log2

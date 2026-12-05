@@ -1,0 +1,17 @@
+# GPU smoke of campaign resume (Qiang 2026-12-03, branch feat/campaign-resume): Muse Spark c16 TP4 (the 24 h baseline's
+# recipe, real acceptance), Arbor's bench and the runner's BEFORE/AFTER shortened to 900 s for the smoke only (record
+# DURATION 900; cell.env DUR_FULL 900 set after staging). The hold step kills the runner and its container after the
+# first KEEP (or at 02:45Z after a checkpoint), then starts the runner again on the same node: it must resume.
+# Hold 374644 node1 v3-036.
+commit: fd94274ce2c0c2f0738aa52e759173a27c027d83
+mode: full
+campaign_minutes: 240
+agent_model: claude-opus-5-5
+resume_time: budget   # exercises the inbox deadline message; wall (the default) is unit-tested
+gsm8k: false
+targets:
+- model: muse_spark
+  target: c16_tput
+  record: runs/continuous/resume-smoke/c16-dur900.record.json
+  weights_path: /shared_nfs/huggingface/hub/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4/snapshots/17159bf7d2e7d6c79961efe1530ff40aea608ae2
+backend_options: {qos: amd-hyperloom-qos, account: amd-hyperloom}

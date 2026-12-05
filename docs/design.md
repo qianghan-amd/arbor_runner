@@ -132,7 +132,7 @@ A web UI is an explicit future layer on top of the same entry point, not designe
 
 ## 5. Scheduling
 
-**Reuses the cluster's scheduler directly — no custom scheduler.** Every selected `(model, target)` cell becomes its own job; the scheduler's own QOS/queueing handles contention. Node count is an open parameter, decided later. On Crusoe the scheduler is Spur, a Slurm-compatible implementation (verified 2026-11-19); QOS `amd-burst-qos`, account `amd-hyperloom` (user decision 2026-11-20; it was `amd-agentx-qos` until then): 24 h wall, preempt mode cancel, so a cancelled A/B run is rerun whole, never resumed on another node.
+**Reuses the cluster's scheduler directly — no custom scheduler.** Every selected `(model, target)` cell becomes its own job; the scheduler's own QOS/queueing handles contention. Node count is an open parameter, decided later. On Crusoe the scheduler is Spur, a Slurm-compatible implementation (verified 2026-11-19); QOS `amd-burst-qos`, account `amd-hyperloom` (user decision 2026-11-20; it was `amd-agentx-qos` until then): 24 h wall, preempt mode cancel, so a cancelled A/B run is resubmitted and resumes from its Arbor checkpoint (section 11: `resume`), on any node by default; on another node the BEFORE is measured again there.
 
 ### 5.1 Execution backend boundary (extensibility point, added 2026-11-19)
 
@@ -231,7 +231,7 @@ No web UI in the MVP. No raw trajectory/transcript/hook-trace data is stored in 
 - **No image-mirror storage retention policy.** Mirrored images accumulate per epoch with no cleanup defined yet.
 - **Baseline creation is inherently human-paced** (agent-assisted CI archaeology) — this is a boundary, not a bug (see §7); only the PR-test path is meant to become fully unattended.
 - **One execution backend.** Only `crusoe_slurm` exists (§5.1). The natural second one is a no-scheduler `local` backend (run `runner.sh` directly on a GPU host, for dev use); another cluster gets its own file. Neither is built.
-- **A job that dies between `campaign` and `after` loses the kept tree** (the runner removes its container at exit); re-running `after` then needs the Arbor session restored (`python3 -m arbor restore`). The runner resumes cleanly at every other phase boundary.
+- **A job that dies in or after its campaign resumes** (runner.sh `resume_or_start_over`, 2026-12-03): the new job keeps the Arbor session, restores its latest checkpoint into a new container (`python3 -m arbor restore`) plus the other trees saved every 30 min, and Arbor continues the session; fetch, prepare and the broken phase run again. Request `resume`: `any` (default; on another node the BEFORE is measured again there and the report marks the cell "crossed nodes"), `same_node`, `never`; `resume_time`: `wall` (default; Arbor's deadline is its first start + the budget) or `budget` (the deadline moves by the time lost). A job that dies before its campaign starts over (attempts/<n>/).
 
 ## 12. Open parameters (deliberately not decided yet)
 

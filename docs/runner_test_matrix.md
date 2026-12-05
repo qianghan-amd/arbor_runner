@@ -146,6 +146,14 @@ SGLang patch + the agent's own aiter diffs (KEEP 22, KEEP 25's re-landed iterati
 e2e_norm P90 68.50 vs the campaign's after 68.36 (+0.2 %), GSM8K **0.948**; pristine (20261203-180732) P90 62.87, GSM8K
 **0.949**. Same node: P90 +9.0 %, tput/GPU +14.2 %, no accuracy cost. Fix on the way: apply_kept_trees parses JSON.
 
+**Campaign resume (branch feat/campaign-resume, Qiang 2026-12-03)** - unit (all pass): resume on the same node keeps
+the session and the BEFORE (fetch/prepare again; attempts/<n>/resume.json); on another node the BEFORE moves to
+attempts/<n>/ and is measured again (crossed_nodes true); resume same_node on another node and resume never start
+over; a cell that broke in `after` after its campaign gets the restore phase first; campaign_remaining wall and
+budget; campaign() restores before `arbor run` and runs with the remaining minutes; keeper and poll_status send
+a same_node cell back with --nodelist (any keeps --exclude); submit/render keys; report row "resumed".
+GPU smoke (hold 374644 node1 v3-036): see the next row. Cross-node path on a GPU: not tested (one free node).
+
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
 

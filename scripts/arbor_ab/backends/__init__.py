@@ -23,7 +23,9 @@ RESULT_FILES = ("state", "phases", "logs/runner.log", "weights.json", "campaign_
                 # mode bench: one dir per concurrency, and the summary
                 "bench/summary.json", "bench/c*/agg.json", "bench/c*/bench_output.json",
                 # the realized speculative acceptance length per measured phase (runner acceptance.py, 2026-12-05)
-                "*/acceptance.json", "bench/c*/acceptance.json")
+                "*/acceptance.json", "bench/c*/acceptance.json",
+                # runner.sh resume_or_start_over: one per resume of the cell
+                "attempts/*/resume.json")
 
 
 class Backend:
