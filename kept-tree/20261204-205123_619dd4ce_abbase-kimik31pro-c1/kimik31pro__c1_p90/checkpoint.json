@@ -1,0 +1,50 @@
+{
+  "id": "sha256:3231670ebdafa70640752886d2f7b88ab8290cc9810dd590bafb1d5c0b1f7267",
+  "at": "2026-12-05T22:22:37Z",
+  "arbor": {
+    "git": "c3512e5",
+    "version": "0.11.0.dev0"
+  },
+  "bars": {
+    "baseline": 68.64461,
+    "baseline_secondary": null,
+    "best_metric": 94.66459,
+    "best_secondary": null,
+    "guard_ref": {},
+    "iteration": 22,
+    "metric_direction": "max",
+    "metric_name": "e2e_norm_intvty_p90",
+    "request_ref": {},
+    "tier": "kernel"
+  },
+  "fingerprint": {
+    "agent_model": "claude-opus-5-5",
+    "framework": "vllm",
+    "gpu_type": null,
+    "image": null,
+    "mode": "component",
+    "model_name": "moonshotai/Kimi-K3.1-Pro",
+    "model_path": "moonshotai/Kimi-K3.1-Pro",
+    "objective": "e2e_norm_intvty_p90",
+    "pack": "agentx",
+    "root_tree": "05d1579a657a143359d2c4dda9e46606ef78237e",
+    "tp": 8,
+    "workload": {
+      "concurrency": 1,
+      "isl": null,
+      "num_prompts": 320,
+      "osl": null
+    }
+  },
+  "iteration": 22,
+  "iter_max": 22,
+  "history": {
+    "files": {
+      "history.bundle": "b401f6b28aa5c8b98d6a5731f964f6080a961153ab85b4352730f6e0dfdf7ad5",
+      "root.commit": "2f1eb3e6e0c9cdd03ed22f638ce43ee7a42c0597a33aeee20fa2d3af7ca67e38"
+    },
+    "head": "d2f10d70e8472f4b94ff916a2686151f516424c8",
+    "root": "57c52736fe0dc9710d08bd91e56ea5a2e797c458",
+    "root_has_parents": false
+  }
+}

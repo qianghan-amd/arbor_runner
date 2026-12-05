@@ -1,0 +1,28 @@
+{
+  "kept": {
+    "workspace": "b7ec8b7a750c864f0235add1dd7bde1bc6752743",
+    "trees": {
+      "/usr/local/lib/python3.12/dist-packages/aiter": "1e5e15e61b3f16ad1f259dfbeec3fbb16631ee9a",
+      "/usr/local/lib/python3.12/dist-packages/flydsl": "da044b9772a4e3213201522783a2b550b09b178c"
+    },
+    "iteration": 21,
+    "verdict": "carried",
+    "label": "iteration 22's start",
+    "container": "9e4d3c21bc685e513635e7d1a2ea641855d6346ddcc804cfde6aea28eddcd151",
+    "ts": 1796506220.146279
+  },
+  "keeps": 3,
+  "bars": {
+    "baseline": 68.64461,
+    "baseline_secondary": null,
+    "best_metric": 94.66459,
+    "best_secondary": null,
+    "guard_ref": {},
+    "iteration": 22,
+    "metric_direction": "max",
+    "metric_name": "e2e_norm_intvty_p90",
+    "request_ref": {},
+    "tier": "kernel"
+  },
+  "ledger": []
+}

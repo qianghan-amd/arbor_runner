@@ -1,0 +1,12 @@
+{
+ "head": "d2f10d70e8472f4b94ff916a2686151f516424c8",
+ "ts": 1796509358.8513691,
+ "rebuild": "A module (kind 'module') is rebuilt by its JIT (AITER) at its first call when its target is missing: start the server with this KEEP's config.json env on the same image and GPU arch. Run `python -m arbor.execute.outside prepare` first, so git never stages the rebuilt module, and `check` afterwards. Any other link's target comes from the image.",
+ "counts": {
+  "links": 0,
+  "modules": 0,
+  "rebuilt_in_tree": 0,
+  "missing": 0
+ },
+ "entries": []
+}

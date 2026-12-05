@@ -1,0 +1,78 @@
+{
+  "run": {
+    "run_id": "20261204-205123_619dd4ce_abbase-kimik31pro-c1",
+    "cell": "kimik31pro__c1_p90",
+    "mode": "full",
+    "arbor_commit": "619dd4ce55fe07a70cba63dd9e7eaa80c8d53d2d",
+    "arbor_repo": "AMD-AGI/Arbor",
+    "ci_run": "44640765021",
+    "record_epoch": "kimik31pro__c1_p90__2bf834d5d3_552f7496",
+    "image": "vllm/vllm-openai-rocm:kimi-k31-712d9eb",
+    "image_digest": "sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4",
+    "model": "kimik31pro",
+    "target": "c1_p90",
+    "nodes": [
+      "crsuse2-m2m-v3-036"
+    ],
+    "campaign_minutes": 1440,
+    "base_commit": "57c52736fe0dc9710d08bd91e56ea5a2e797c458",
+    "kept_head": "d2f10d70e8472f4b94ff916a2686151f516424c8",
+    "root_tree": "05d1579a657a143359d2c4dda9e46606ef78237e",
+    "exported_at": "2026-12-05T23:38:59Z"
+  },
+  "files": {
+    "tree.patch": {
+      "sha256": "3f7aa0a56c0568c510d0dd59a3008b3362f3ae497a39216e6d9a0ddd0f6fce66",
+      "bytes": 23862
+    },
+    "trees/trees.json": {
+      "sha256": "10d1ea91b0c51b132bbc97bb3fee77ede891bd0fe4cf784538c0c26d213b17f2",
+      "bytes": 412
+    },
+    "README.md": {
+      "sha256": "ce7c7889eb7b03edd1ebaa566158a9a842e4d0048010213250dc459039a3896f",
+      "bytes": 1442
+    },
+    "checkpoint.json": {
+      "sha256": "054f782baa88230344e35d70c8155874f4608481c8e6cc18382f1c3869a2bd1c",
+      "bytes": 1371
+    },
+    "history.bundle": {
+      "sha256": "b401f6b28aa5c8b98d6a5731f964f6080a961153ab85b4352730f6e0dfdf7ad5",
+      "bytes": 17401
+    },
+    "keeps.json": {
+      "sha256": "8ee003685f647908b4225a33a036884ec39ae8f70a0090cc30a2ecddc5e17734",
+      "bytes": 819
+    },
+    "kept_arbor_config.json": {
+      "sha256": "f74d6001f449c0e4e77c1d3a1c4075a786f321cb1294ae22bf0afc66fdc89b65",
+      "bytes": 8918
+    },
+    "outside.json": {
+      "sha256": "70639153eb980632439c32c4089be476847e1c2df46ead737e32a5b755d47867",
+      "bytes": 546
+    },
+    "record.json": {
+      "sha256": "ad28d070801a059ef73d684b8cdfbc60b1ca8dc13742d7fed9f2e48e68981722",
+      "bytes": 7192
+    },
+    "results.json": {
+      "sha256": "62c2a81beb4339bde66f56d8bdf0fe1100c18045a98a17b5913670c26a27720f",
+      "bytes": 14758
+    },
+    "run.json": {
+      "sha256": "e5e48b82f8b6a59f20ad9ced3989233830eb2fcc5ac9a6a14acb778a334738fc",
+      "bytes": 781
+    }
+  },
+  "notes": {
+    "dropped": {},
+    "redacted": {},
+    "patch_sections_dropped": []
+  },
+  "caps": {
+    "file": 2097152,
+    "run": 20971520
+  }
+}
