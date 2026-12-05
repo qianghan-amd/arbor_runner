@@ -97,7 +97,7 @@
     "_source": "evidence/2026-11-19_0432_port/summary_only_cells.yaml#kimik31pro/c32_tput (values copied from the cited lines)",
     "metrics.total_tput_tps": "derived: tput_per_gpu x host.num_gpus (AgentX per-GPU definition)"
   },
-  "superseded_by": null,
+  "superseded_by": "kimik31pro__c32_tput__2bf834d5d3_552f7496",
   "data_quality_warning": [
     {
       "code": "no_before_after_remeasure",
