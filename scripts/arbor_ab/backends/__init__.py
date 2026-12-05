@@ -21,7 +21,9 @@ RESULT_FILES = ("state", "phases", "logs/runner.log", "weights.json", "campaign_
                 "*/agg.json", "*/bench_output.json", "*/gsm8k.log", "*/phase.json", "*/launch.json", "*/cmdline.txt",
                 "*/tree.txt", "*/gsm8k/results_*.json", "*/gsm8k/*/results_*.json",
                 # mode bench: one dir per concurrency, and the summary
-                "bench/summary.json", "bench/c*/agg.json", "bench/c*/bench_output.json")
+                "bench/summary.json", "bench/c*/agg.json", "bench/c*/bench_output.json",
+                # the realized speculative acceptance length per measured phase (runner acceptance.py, 2026-12-05)
+                "*/acceptance.json", "bench/c*/acceptance.json")
 
 
 class Backend:
