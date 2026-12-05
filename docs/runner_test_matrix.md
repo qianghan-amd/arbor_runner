@@ -152,7 +152,12 @@ attempts/<n>/ and is measured again (crossed_nodes true); resume same_node on an
 over; a cell that broke in `after` after its campaign gets the restore phase first; campaign_remaining wall and
 budget; campaign() restores before `arbor run` and runs with the remaining minutes; keeper and poll_status send
 a same_node cell back with --nodelist (any keeps --exclude); submit/render keys; report row "resumed".
-GPU smoke (hold 374644 node1 v3-036): see the next row. Cross-node path on a GPU: not tested (one free node).
+GPU smokes (Muse Spark c16, mode full, 480-min campaign, resume_time budget): 20261203-222008 failed at the restore
+(workspace not at Arbor's root; fix 4489b11); 20261204-035806 never killed (KEEP trigger looked 200 lines back; fixed
+and tested 3b27b8c); **20261205-050614 passed all six checks** on node2 v3-128: KEEP at iteration 5, kill 09:23:10Z,
+resumed 09:23:38Z from checkpoint 0005, Arbor "restored (exact history)" at head 42153ad8, iteration 6 next with the
+KEEP count carried, BEFORE kept (crossed_nodes false), report row "resumed", deadline moved by the 89 s lost.
+**Merged into main: 0975b85** (2026-12-05). Cross-node path on a GPU: not tested (one free node).
 
 Mode bench caveat: on one server the second concurrency read much lower than the first (B1 c2 5041 < c1 11136
 tok/s/GPU; T3 c2 1990 < c1 5779) at 300 s each, Arbor 7c211696.
