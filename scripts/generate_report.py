@@ -27,6 +27,26 @@ def read_phase(d):
     return report.phase_metrics(read_json(d / "agg.json"), lines), read_json(d / "phase.json")
 
 
+def al_txt(d, record):
+    """`, AL <x> (<real|synthetic>)` from the runner's <phase>/acceptance.json; empty for a run made before it existed."""
+    acc = read_json(d / "acceptance.json")
+    if acc is None:
+        return ""
+    m = report.acceptance_mode(record)
+    mode = m["mode"] if m["mode"] != "synthetic" else f"synthetic {m['simulated_length']}"
+    if acc.get("acceptance_length") is None:
+        return f", AL n/a ({acc.get('reason')})"
+    return f", AL {acc['acceptance_length']} ({mode})"
+
+
+def accept_cmp(acc):
+    """`, AL <before> -> <after> (<delta>; <mode>)` of a full-mode comparison; empty when neither side has one."""
+    if acc.get("before") is None and acc.get("after") is None:
+        return ""
+    mode = acc["mode"] if acc["mode"] != "synthetic" else f"synthetic {acc['simulated_length']}"
+    return f", AL {acc.get('before')} -> {acc.get('after')} ({acc.get('delta')}; {mode})"
+
+
 def campaign_warnings(cell_dir, ex):
     """What Arbor could not measure in the campaign: a clean exit (rc 0, reason deadline) can hide that it measured
     nothing (live test of CI 45587499093, 2026-11-26: root baseline and iterations 2/3/6 not measured, GPU_COUNT)."""
@@ -68,7 +88,7 @@ def main():
                 g = m["gsm8k"].get("accuracy")
                 rows.append((model, target, "smoke", f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} "
                              f"P90 {m['e2e_norm_intvty']['p90']}; launch {src_txt}, {(ph or {}).get('duration_s')} s"
-                             + (f", GSM8K {g}" if g is not None else ", GSM8K skipped")))
+                             + (f", GSM8K {g}" if g is not None else ", GSM8K skipped") + al_txt(d / "smoke", record)))
             continue
         if rc.get("mode") == "bench":     # one row per concurrency (runner.sh bench_sweep: bench/c<N>/agg.json)
             ph = read_json(d / "bench" / "phase.json") or {}
@@ -79,7 +99,7 @@ def main():
                     continue
                 rows.append((model, target, f"bench c{c}", f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 "
                              f"{m['e2e_norm_intvty']['p50']} P90 {m['e2e_norm_intvty']['p90']}, intvty P90 "
-                             f"{m['intvty']['p90']}; launch {src_txt}, {ph.get('duration_s')} s each"))
+                             f"{m['intvty']['p90']}; launch {src_txt}, {ph.get('duration_s')} s each" + al_txt(d / "bench" / f"c{c}", record)))
             log = d / "bench" / "gsm8k.log"
             if log.exists():
                 g = agentx.gsm8k_from_log(log.read_text(encoding="utf-8", errors="replace").replace("\r", "\n").splitlines())
@@ -92,7 +112,7 @@ def main():
                          f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} P90 "
                          f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; launch {src_txt}, "
                          f"{(ph or {}).get('duration_s')} s; " + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
-                         + "; the after is a separate run"))
+                         + "; the after is a separate run" + al_txt(d / "before", record)))
             continue
         if rc.get("mode") == "after":   # a saved kept tree measured on any node (runner.sh apply_kept)
             m, ph = read_phase(d / "after")
@@ -103,7 +123,7 @@ def main():
                          f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; "
                          + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
                          + f"; kept tree of run {kept.get('run_id')} (campaign on {', '.join(kept.get('nodes') or []) or '?'}"
-                         "; cross-node noise vs its before)"))
+                         "; cross-node noise vs its before)" + al_txt(d / "after", record)))
             continue
         if rc.get("mode") == "accept":   # GSM8K alone, real acceptance, CI's eval (runner.sh accept; 2026-12-03)
             log = d / "accept" / "gsm8k.log"
@@ -130,7 +150,7 @@ def main():
                          f"tput/GPU {m['tput_per_gpu']}, e2e_norm P50 {m['e2e_norm_intvty']['p50']} P90 "
                          f"{m['e2e_norm_intvty']['p90']}, intvty P90 {m['intvty']['p90']}; "
                          + (f"GSM8K {g}" if g is not None else "GSM8K skipped")
-                         + "; the before is a separate baseline run (another node: cross-node noise)"))
+                         + "; the before is a separate baseline run (another node: cross-node noise)" + al_txt(d / "after", record)))
             continue
         if rc.get("mode") in ("campaign", "campaign_smoke"):   # no before/after by design: the campaign's own result
             ex = read_json(d / "campaign_exit.json") or {}
@@ -146,7 +166,9 @@ def main():
             continue
         comp = report.comparison(rc["run_id"], record, before, after, config.gsm8k_max_drop(matrix, model, target),
                                  rc["commit"], reference=rc.get("reference"),
-                                 phases={"before": before_meta, "after": after_meta}, weights=read_json(d / "weights.json"))
+                                 phases={"before": before_meta, "after": after_meta}, weights=read_json(d / "weights.json"),
+                                 acceptance=report.acceptance_block(record, read_json(d / "before" / "acceptance.json"),
+                                                                    read_json(d / "after" / "acceptance.json")))
         site = rc.get("site_name") or "crusoe"
         if not config.load_cluster(config.local_view(site).get("cluster", site)).get("baselines"):
             comp["ceiling"]["after_vs_ceiling_pct"] = None
@@ -165,7 +187,7 @@ def main():
         p = comp["deltas"][record["target"]["primary_metric_path"].split(".", 1)[1]]
         rows.append((model, target, "ok" if not comp.get("note") else "ok, NOTHING KEPT (A/A)", f"baseline {src_txt}; primary {p['before']} -> {p['after']} ({p['change_pct']}%), "
                                           f"after vs ceiling {comp['ceiling']['after_vs_ceiling_pct']}%, GSM8K {comp['gsm8k']['status']}, "
-                                          f"weights {comp['weights']['weights_source']}"))
+                                          f"weights {comp['weights']['weights_source']}" + accept_cmp(comp["acceptance"])))
         if args.print:
             print(json.dumps(comp, indent=2))
     if rc.get("objective") or rc.get("goal"):

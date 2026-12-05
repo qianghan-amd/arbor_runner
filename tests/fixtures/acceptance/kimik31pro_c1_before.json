@@ -1,0 +1,391 @@
+{
+ "schema_version": "1.1",
+ "aiperf_version": "1.0.14",
+ "_trimmed": "arbor-ci tests: metric families kept by name, timeslices dropped; values as aiperf wrote them",
+ "metrics": {
+  "vllm:generation_tokens": {
+   "type": "counter",
+   "description": "Number of generation tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "total": 410509.0,
+      "rate": 114.02710513897993,
+      "rate_avg": 114.03027777777778,
+      "rate_min": 0.0,
+      "rate_max": 523.0,
+      "rate_std": 107.49972854146438
+     }
+    }
+   ]
+  },
+  "vllm:prompt_tokens": {
+   "type": "counter",
+   "description": "Number of prefill tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "total": 52107120.0,
+      "rate": 14473.797287585521,
+      "rate_avg": 14474.2,
+      "rate_min": 0.0,
+      "rate_max": 443702.0,
+      "rate_std": 65329.394173796754
+     }
+    }
+   ]
+  },
+  "vllm:request_generation_tokens": {
+   "type": "histogram",
+   "description": "Number of generation tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "count": 227,
+      "sum": 410509.0,
+      "avg": 1808.409691629956,
+      "count_rate": 0.06305380117500091,
+      "sum_rate": 114.02710513897993,
+      "p1_estimate": 9.97876146047024,
+      "p5_estimate": 55.904602271632754,
+      "p10_estimate": 92.78876523624903,
+      "p25_estimate": 255.4580895462154,
+      "p50_estimate": 715.9573332040877,
+      "p75_estimate": 2343.3418670539763,
+      "p90_estimate": 4802.317717394113,
+      "p95_estimate": 6872.7185618988115,
+      "p99_estimate": 11878.070892008613
+     },
+     "buckets": {
+      "1.0": 1,
+      "2.0": 1,
+      "5.0": 1,
+      "10.0": 3,
+      "20.0": 8,
+      "50.0": 11,
+      "100.0": 26,
+      "200.0": 49,
+      "500.0": 83,
+      "1000.0": 137,
+      "2000.0": 163,
+      "5000.0": 205,
+      "10000.0": 223,
+      "20000.0": 227,
+      "50000.0": 227,
+      "100000.0": 227,
+      "200000.0": 227,
+      "500000.0": 227,
+      "1e+06": 227,
+      "+Inf": 227
+     }
+    }
+   ]
+  },
+  "vllm:request_max_num_generation_tokens": {
+   "type": "histogram",
+   "description": "Histogram of maximum number of requested generation tokens.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "count": 227,
+      "sum": 410509.0,
+      "avg": 1808.409691629956,
+      "count_rate": 0.06305380117500091,
+      "sum_rate": 114.02710513897993,
+      "p1_estimate": 9.97876146047024,
+      "p5_estimate": 55.904602271632754,
+      "p10_estimate": 92.78876523624903,
+      "p25_estimate": 255.4580895462154,
+      "p50_estimate": 715.9573332040877,
+      "p75_estimate": 2343.3418670539763,
+      "p90_estimate": 4802.317717394113,
+      "p95_estimate": 6872.7185618988115,
+      "p99_estimate": 11878.070892008613
+     },
+     "buckets": {
+      "1.0": 1,
+      "2.0": 1,
+      "5.0": 1,
+      "10.0": 3,
+      "20.0": 8,
+      "50.0": 11,
+      "100.0": 26,
+      "200.0": 49,
+      "500.0": 83,
+      "1000.0": 137,
+      "2000.0": 163,
+      "5000.0": 205,
+      "10000.0": 223,
+      "20000.0": 227,
+      "50000.0": 227,
+      "100000.0": 227,
+      "200000.0": 227,
+      "500000.0": 227,
+      "1e+06": 227,
+      "+Inf": 227
+     }
+    }
+   ]
+  },
+  "vllm:request_prompt_tokens": {
+   "type": "histogram",
+   "description": "Number of prefill tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "count": 227,
+      "sum": 52107120.0,
+      "avg": 229546.78414096916,
+      "count_rate": 0.06305380117500091,
+      "sum_rate": 14473.797287585521,
+      "p1_estimate": 1544.413792838152,
+      "p5_estimate": 43748.29416227346,
+      "p10_estimate": 64106.51636238598,
+      "p25_estimate": 107105.62121854289,
+      "p50_estimate": 202117.47205471573,
+      "p75_estimate": 353047.36407740007,
+      "p90_estimate": 439320.7390792904,
+      "p95_estimate": 468078.53074658714,
+      "p99_estimate": 491084.7640804247
+     },
+     "buckets": {
+      "1.0": 0,
+      "2.0": 0,
+      "5.0": 0,
+      "10.0": 0,
+      "20.0": 0,
+      "50.0": 0,
+      "100.0": 0,
+      "200.0": 0,
+      "500.0": 0,
+      "1000.0": 3,
+      "2000.0": 3,
+      "5000.0": 4,
+      "10000.0": 4,
+      "20000.0": 4,
+      "50000.0": 12,
+      "100000.0": 50,
+      "200000.0": 112,
+      "500000.0": 227,
+      "1e+06": 227,
+      "+Inf": 227
+     }
+    }
+   ]
+  },
+  "vllm:spec_decode_num_accepted_tokens": {
+   "type": "counter",
+   "description": "Number of accepted tokens.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "total": 245642.0,
+      "rate": 68.23199043272939,
+      "rate_avg": 68.23388888888888,
+      "rate_min": 0.0,
+      "rate_max": 444.0,
+      "rate_std": 76.62476829885652
+     }
+    }
+   ]
+  },
+  "vllm:spec_decode_num_accepted_tokens_per_pos": {
+   "type": "counter",
+   "description": "Accepted tokens per draft position.",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "0"
+     },
+     "stats": {
+      "total": 103320.0,
+      "rate": 28.69920148634843,
+      "rate_avg": 28.7,
+      "rate_min": 0.0,
+      "rate_max": 97.0,
+      "rate_std": 25.166254634443444
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "1"
+     },
+     "stats": {
+      "total": 52681.0,
+      "rate": 14.633203963437104,
+      "rate_avg": 14.633611111111112,
+      "rate_min": 0.0,
+      "rate_max": 85.0,
+      "rate_std": 18.45625734368437
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "2"
+     },
+     "stats": {
+      "total": 34607.0,
+      "rate": 9.612788093670732,
+      "rate_avg": 9.613055555555556,
+      "rate_min": 0.0,
+      "rate_max": 67.0,
+      "rate_std": 13.399269536609943
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "3"
+     },
+     "stats": {
+      "total": 22753.0,
+      "rate": 6.320101930109232,
+      "rate_avg": 6.320277777777778,
+      "rate_min": 0.0,
+      "rate_max": 65.0,
+      "rate_std": 9.701830371905022
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "4"
+     },
+     "stats": {
+      "total": 15107.0,
+      "rate": 4.196272133703695,
+      "rate_avg": 4.1963888888888885,
+      "rate_min": 0.0,
+      "rate_max": 62.0,
+      "rate_std": 7.072838855340846
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "5"
+     },
+     "stats": {
+      "total": 10123.0,
+      "rate": 2.8118662083459656,
+      "rate_avg": 2.8119444444444444,
+      "rate_min": 0.0,
+      "rate_max": 56.0,
+      "rate_std": 5.3261945644309865
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro",
+      "position": "6"
+     },
+     "stats": {
+      "total": 7051.0,
+      "rate": 1.9585566171142352,
+      "rate_avg": 1.958611111111111,
+      "rate_min": 0.0,
+      "rate_max": 48.0,
+      "rate_std": 4.171871334904442
+     }
+    }
+   ]
+  },
+  "vllm:spec_decode_num_draft_tokens": {
+   "type": "counter",
+   "description": "Number of draft tokens.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "total": 1155182.0,
+      "rate": 320.87496100854577,
+      "rate_avg": 320.88388888888886,
+      "rate_min": 0.0,
+      "rate_max": 770.0,
+      "rate_std": 269.73634408893827
+     }
+    }
+   ]
+  },
+  "vllm:spec_decode_num_drafts": {
+   "type": "counter",
+   "description": "Number of spec decoding drafts.",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine": "0",
+      "model_name": "moonshotai/Kimi-K3.1-Pro"
+     },
+     "stats": {
+      "total": 165026.0,
+      "rate": 45.83928014407797,
+      "rate_avg": 45.840555555555554,
+      "rate_min": 0.0,
+      "rate_max": 110.0,
+      "rate_std": 38.533763441276896
+     }
+    }
+   ]
+  }
+ },
+ "_source": "/shared_nfs/qiangh/arbor_ab/runs/20261204-205123_619dd4ce_abbase-kimik31pro-c1/kimik31pro__c1_p90/before/agentic_run/aiperf_artifacts/server_metrics_export.json"
+}

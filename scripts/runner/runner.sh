@@ -9,7 +9,7 @@
 # state:  <cell_dir>/state holds the phase running now, `done`, or `failed:<phase>`; <cell_dir>/phases/<p>.{start,done}
 #         mark each phase. A restarted job (requeued after preemption, or re-submitted) does not resume: an unfinished
 #         cell moves its earlier attempt to attempts/<n>/ and starts over (start_over below).
-# output: <cell_dir>/<phase>/{agg.json, bench_output.json, gsm8k.log, phase.json, launch.json, cmdline.txt, ...}
+# output: <cell_dir>/<phase>/{agg.json, bench_output.json, acceptance.json, gsm8k.log, phase.json, launch.json, ...}
 #
 # Sources (each step's proven original): skills/legacy/arbor-ci-campaign-setup/templates/{dl,prepare,ab,campaign}.sh and their
 # filled versions for dsv41f-c1-p90-sa2 / musespark-c16-ab (evidence/2026-11-19_0830_launch). Fixes over those: GSM8K
@@ -530,6 +530,11 @@ shutil.copyfile(host, f"{out}/agg.json")
 print(f"[runner] AgentX status={b.get('status')} total_throughput_per_gpu={b.get('total_throughput_per_gpu')} "
       f"e2e_norm_intvty_p90={b.get('e2e_norm_intvty_p90')} requests={b.get('num_requests_successful')}/{b.get('num_requests_total')}")
 PY
+    # the realized acceptance length, from the export aiperf wrote (never fails the phase): the same AgentX test read
+    # 20 % apart at Kimi K3.1 Pro c1 and only AL 2.49 vs 2.91 explained it (2026-12-04)
+    "$PY" "$CELL_DIR/acceptance.py" "$out/agentic_run/aiperf_artifacts" "$FRAMEWORK" "$out/acceptance.json" 2>&1 \
+        | sed "s/^/[runner] $TAG: /" | tee -a "$LOGS/runner.log"
+    return 0
 }
 
 gsm8k_eval() {   # gsm8k_eval <questions>: on the server serve_up started; results in $OUT (0 = skipped)

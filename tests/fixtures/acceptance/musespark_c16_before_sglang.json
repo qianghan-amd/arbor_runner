@@ -1,0 +1,333 @@
+{
+ "schema_version": "1.1",
+ "aiperf_version": "0.12.0",
+ "_trimmed": "arbor-ci tests: metric families kept by name, timeslices dropped; values as aiperf wrote them",
+ "metrics": {
+  "sglang:generation_tokens": {
+   "type": "counter",
+   "description": "Number of generation tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "false",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 0.0,
+      "rate": 0.0,
+      "rate_avg": 0.0,
+      "rate_min": 0.0,
+      "rate_max": 0.0,
+      "rate_std": 0.0
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "true",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 1543556.0,
+      "rate": 424.0386425643656,
+      "rate_avg": 424.05384615384617,
+      "rate_min": 0.0,
+      "rate_max": 32370.0,
+      "rate_std": 1523.6395613467246
+     }
+    }
+   ]
+  },
+  "sglang:num_requests": {
+   "type": "counter",
+   "description": "Number of requests processed.",
+   "unit": "requests",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "false",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 0.0,
+      "rate": 0.0,
+      "rate_avg": 0.0,
+      "rate_min": 0.0,
+      "rate_max": 0.0,
+      "rate_std": 0.0
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "true",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 1702.0,
+      "rate": 0.46756565336440675,
+      "rate_avg": 0.4675824175824176,
+      "rate_min": 0.0,
+      "rate_max": 6.0,
+      "rate_std": 0.7604135937410826
+     }
+    }
+   ]
+  },
+  "sglang:prompt_tokens": {
+   "type": "counter",
+   "description": "Number of prefill tokens processed.",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "false",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 0.0,
+      "rate": 0.0,
+      "rate_avg": 0.0,
+      "rate_min": 0.0,
+      "rate_max": 0.0,
+      "rate_std": 0.0
+     }
+    },
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "is_streaming": "true",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 167540711.0,
+      "rate": 46026.017628585345,
+      "rate_avg": 46027.66785714286,
+      "rate_min": 0.0,
+      "rate_max": 922952.0,
+      "rate_std": 82743.07995965624
+     }
+    }
+   ]
+  },
+  "sglang:spec_accept_length": {
+   "type": "gauge",
+   "description": "Mean acceptance length of speculative decoding (accepted drafts + bonus token per forward).",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 3.4551995357444913,
+      "min": 0.0,
+      "max": 6.075,
+      "std": 0.39556421356359617,
+      "p1": 2.7375,
+      "p5": 2.984771573604061,
+      "p10": 3.0685714285714285,
+      "p25": 3.2211302211302213,
+      "p50": 3.3931297709923665,
+      "p75": 3.643181818181818,
+      "p90": 3.922621872062314,
+      "p95": 4.066677757721453,
+      "p99": 4.799111440207339
+     }
+    }
+   ]
+  },
+  "sglang:spec_accept_rate": {
+   "type": "gauge",
+   "description": "Speculative acceptance rate (`accepted drafts / proposed drafts` in batch).",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 0.35092585718219765,
+      "min": 0.0,
+      "max": 0.725,
+      "std": 0.055124116845950026,
+      "p1": 0.24821428571428572,
+      "p5": 0.28353879622915157,
+      "p10": 0.29551020408163264,
+      "p25": 0.3173043173043173,
+      "p50": 0.34187568157033804,
+      "p75": 0.3775974025974026,
+      "p90": 0.41751741029461625,
+      "p95": 0.4380968225316361,
+      "p99": 0.5427302057439055
+     }
+    }
+   ]
+  },
+  "sglang:spec_block_accept_length": {
+   "type": "gauge",
+   "description": "Mean uncapped full-block accept length per verify step (accept + cap-trimmed drafts; exact only in DSpark cap-accept mode).",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "std": 0.0,
+      "p1": 0.0,
+      "p5": 0.0,
+      "p10": 0.0,
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0
+     }
+    }
+   ]
+  },
+  "sglang:spec_cap_length": {
+   "type": "gauge",
+   "description": "Mean DSpark confidence-scheduled verify window per verify step, incl the bonus slot (0 when no cap is scheduled).",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "std": 0.0,
+      "p1": 0.0,
+      "p5": 0.0,
+      "p10": 0.0,
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0
+     }
+    }
+   ]
+  },
+  "sglang:spec_num_draft_tokens": {
+   "type": "gauge",
+   "description": "Currently active speculative_num_draft_tokens (decouples from steps under topk>1).",
+   "unit": "tokens",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 7.989748283752861,
+      "min": 0.0,
+      "max": 8.0,
+      "std": 0.28620994101371017,
+      "p1": 8.0,
+      "p5": 8.0,
+      "p10": 8.0,
+      "p25": 8.0,
+      "p50": 8.0,
+      "p75": 8.0,
+      "p90": 8.0,
+      "p95": 8.0,
+      "p99": 8.0
+     }
+    }
+   ]
+  },
+  "sglang:spec_num_steps": {
+   "type": "gauge",
+   "description": "Currently active speculative_num_steps.",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4",
+      "moe_ep_rank": "0",
+      "pp_rank": "0",
+      "tp_rank": "0"
+     },
+     "stats": {
+      "avg": 0.9987185354691076,
+      "min": 0.0,
+      "max": 1.0,
+      "std": 0.03577624262671377,
+      "p1": 1.0,
+      "p5": 1.0,
+      "p10": 1.0,
+      "p25": 1.0,
+      "p50": 1.0,
+      "p75": 1.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0
+     }
+    }
+   ]
+  },
+  "sglang:spec_verify_calls": {
+   "type": "counter",
+   "description": "Number of speculative decoding verification calls.",
+   "series": [
+    {
+     "endpoint_url": "http://localhost:31400/metrics",
+     "labels": {
+      "engine_type": "unified",
+      "model_name": "amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4"
+     },
+     "stats": {
+      "total": 447266.0,
+      "rate": 115.04205512806662,
+      "rate_avg": 115.06714689992282,
+      "rate_min": 0.0,
+      "rate_max": 7199.0,
+      "rate_std": 380.26319388339874
+     }
+    }
+   ]
+  }
+ },
+ "_source": "/shared_nfs/qiangh/arbor_ab/runs/20261201-074122_619dd4ce_abbase-musespark-c16/muse_spark__c16_tput/before/agentic_run/aiperf_artifacts/server_metrics_export.json"
+}

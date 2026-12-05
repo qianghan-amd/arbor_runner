@@ -6,9 +6,13 @@ Run-dir contract (written by the node-side runner, read here):
       bench_output.json the pack's bench summary (kept for debugging; not used for numbers, see agentx.py traps)
       gsm8k.log         lm-eval table (vLLM) or `Accuracy:` line (SGLang)
       phase.json        {"started_at", "ended_at", "tree", "launch_from", "node", "job"} (optional)
+      acceptance.json   realized speculative acceptance length (runner acceptance.py; runs from 2026-12-05 on)
   runs/<run_id>/<model>__<target>/weights.json   {"weights_source": "downloaded" | "user_path", ...} (fetch.py)
 `verdict` stays null: a human reads the report (design.md section 8 / 11). Automating it later = filling that field.
 """
+import json
+import re
+
 from . import agentx
 
 GSM8K_KEYS = ("flexible_extract", "strict_match", "accuracy")
@@ -54,7 +58,44 @@ def baseline_source(record):
             "image_digest": f.get("image_digest")}
 
 
-def comparison(run_id, record, before, after, max_drop, arbor_commit, reference=None, phases=None, weights=None):
+SIMULATE_ENV = ("SGLANG_SIMULATE_ACC_LEN", "TLLM_SPEC_DECODE_FORCE_NUM_ACCEPTED_TOKENS")
+
+
+def acceptance_mode(record):
+    """Whether the record's launch serves real or synthetic (simulated) speculative acceptance, from its own flags/env:
+    SGLang SGLANG_SIMULATE_ACC_LEN, TRT-LLM TLLM_SPEC_DECODE_FORCE_NUM_ACCEPTED_TOKENS, vLLM speculative-config
+    rejection_sample_method synthetic (InferenceX infx/srt_slurm/synthetic_acceptance.py, 1e6dd5bc)."""
+    host = (record or {}).get("host") or {}
+    env, flags = host.get("server_env") or {}, host.get("server_flags") or ""
+    for k in SIMULATE_ENV:
+        if env.get(k) not in (None, ""):
+            return {"mode": "synthetic", "simulated_length": env[k], "how": f"{k}={env[k]}"}
+    m = re.search(r"""--speculative-config\s+'([^']*)'""", flags)
+    spec = None
+    if m:
+        try:
+            spec = json.loads(m.group(1))
+        except ValueError:
+            spec = None
+    if spec and spec.get("rejection_sample_method") == "synthetic":
+        return {"mode": "synthetic", "simulated_length": spec.get("synthetic_acceptance_length"),
+                "how": f"speculative-config synthetic_acceptance_length={spec.get('synthetic_acceptance_length')}"}
+    speculative = bool(spec) or bool(re.search(r"--speculative-(algorithm|draft-model-path|config)\b", flags))
+    return {"mode": "real" if speculative else "none", "simulated_length": None,
+            "how": "speculative decoding, no simulated acceptance in the launch" if speculative else "no speculative decoding"}
+
+
+def acceptance_block(record, before=None, after=None):
+    """The realized acceptance length (runner acceptance.py, <phase>/acceptance.json) of each side, and the change."""
+    b = (before or {}).get("acceptance_length")
+    a = (after or {}).get("acceptance_length")
+    return {**acceptance_mode(record), "before": b, "after": a,
+            "delta": round(a - b, 4) if a is not None and b is not None else None, "delta_pct": _pct(a, b),
+            "reasons": {k: v.get("reason") for k, v in (("before", before or {}), ("after", after or {})) if v.get("reason")}}
+
+
+def comparison(run_id, record, before, after, max_drop, arbor_commit, reference=None, phases=None, weights=None,
+               acceptance=None):
     """record: the baseline record of the cell (current epoch). before/after: schema metrics blocks."""
     tgt = record["target"]
     primary = tgt["primary_metric_path"].split(".", 1)[1]
@@ -86,5 +127,7 @@ def comparison(run_id, record, before, after, max_drop, arbor_commit, reference=
         "phases": phases or {},
         # where the served weights came from: downloaded at the pin, or a user path checked against the pin (fetch.py)
         "weights": weights or {"weights_source": "unknown", "note": "no weights.json in the run (made before 2026-11-19)"},
+        # realized acceptance length per side (null + reason where not read); real or synthetic, from the record
+        "acceptance": acceptance or acceptance_block(record),
         "verdict": None,
     }

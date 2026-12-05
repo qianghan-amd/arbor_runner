@@ -38,7 +38,7 @@ import yaml
 
 from arbor_ab import REPO_ROOT, backends, baseline, ci_baseline, config, render
 
-RUNNER_FILES = ("runner.sh", "serve_cmd.py", "fetch.py", "merge_apply.py")
+RUNNER_FILES = ("runner.sh", "serve_cmd.py", "fetch.py", "merge_apply.py", "acceptance.py", "spec_decode.py")
 SHELL_EXT = (".sh", ".bash", ".sbatch")
 
 
