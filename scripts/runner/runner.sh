@@ -490,12 +490,28 @@ stop_server() {   # returns non-zero if the GPUs are not free afterwards: the ne
 # is the older 9578cb1 (2026-12-02: the patch did not apply to the image's tree). So the files go to the root's tree
 # first (git read-tree: index and files, HEAD stays on prepare's commit), then the patch, plus the kept launch where
 # serve_cmd.py looks for it (<workspace>/arbor/config.json, as a campaign leaves it): the 'after' measures the kept tree.
+# An image whose framework dir is no git repo (Kimi K3.1 Pro's vLLM image) gets one from prepare (`git init`, commit
+# "baseline: framework as shipped"): that commit's hash differs in every container, so the campaign's root commit is never
+# in a new one (kept AFTER replay 2, 2026-12-05). Its tree hash depends on the files only: when HEAD's tree is the
+# campaign's root tree (run.json root_tree), the patch goes on HEAD.
 apply_kept() {
-    local k=/workspace/exp/kept base
+    local k=/workspace/exp/kept base rtree htree
     base=$(sed -n 's/.*"base_commit": *"\([0-9a-f]\{7,\}\)".*/\1/p' "$CELL_DIR/kept/run.json" 2>/dev/null | head -1)
+    rtree=$(sed -n 's/.*"root_tree": *"\([0-9a-f]\{7,\}\)".*/\1/p' "$CELL_DIR/kept/run.json" 2>/dev/null | head -1)
     if [ -n "$base" ]; then
-        in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$base^{commit}' && git read-tree -u --reset '$base'" \
-            || { log "kept: the campaign's root commit $base is not in the image's framework repo"; return 1; }
+        if in_c "cd '$WORKSPACE_ROOT' && git cat-file -e '$base^{commit}'" 2>/dev/null; then
+            in_c "cd '$WORKSPACE_ROOT' && git read-tree -u --reset '$base'" || { log "kept: read-tree $base failed"; return 1; }
+        else
+            htree=$(in_c "cd '$WORKSPACE_ROOT' && git rev-parse 'HEAD^{tree}'" 2>/dev/null)
+            if [ -n "$rtree" ] && [ "$htree" = "$rtree" ]; then
+                log "kept: the campaign's root commit $base is not here (this container committed the image's tree" \
+                    "itself), but HEAD's tree is the campaign's root tree $rtree: the patch goes on HEAD"
+            else
+                log "kept: the campaign's root commit $base is not in the image's framework repo, and HEAD's tree" \
+                    "${htree:-?} is not its root tree ${rtree:-(none in run.json)}"
+                return 1
+            fi
+        fi
     fi
     # Files the patch creates that the image has untracked (Muse Spark: 15 hipified sources the image's build wrote,
     # which Arbor's commits picked up): the patch writes them; tracked files are never removed here. Renamed and copied
